@@ -337,6 +337,10 @@ class SerialDispatcher(
                         _hardwareStatus.value = _hardwareStatus.value.copy(isUltrasonicSensorOk = false)
                     }
                 }
+                line.startsWith("ACK:OBS_FRENO_CM=") -> {
+                    latestCommand = "6\n"
+                    AppLogger.warn("SerialDispatcher", "Freno de emergencia por obstáculo reportado por Arduino: $line -> Comando forzado a STOP (6)")
+                }
                 line.startsWith("ACK:") -> {
                     AppLogger.info("SerialDispatcher", "Confirmación Hardware Arduino $line")
                 }

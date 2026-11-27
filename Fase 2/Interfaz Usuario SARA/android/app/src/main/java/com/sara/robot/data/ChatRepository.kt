@@ -2,6 +2,7 @@ package com.sara.robot.data
 
 import android.content.Context
 import com.sara.robot.core.AppLogger
+import com.sara.robot.data.local.database.DatabaseSeeder
 import com.sara.robot.data.local.database.SaraAppDatabase
 import com.sara.robot.data.local.entity.ChatEntity
 import com.sara.robot.data.local.entity.ContactoEmergenciaEntity
@@ -10,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import java.text.Normalizer
 
 /**
  * Repositorio del Chat Privado y Contactos Familiares para SARA.
@@ -37,7 +39,11 @@ class ChatRepository(context: Context) {
             return@withContext Result.failure(IllegalArgumentException("El mensaje no puede estar vacío"))
         }
 
+<<<<<<< HEAD
         // Buscar contacto por coincidencia flexible (nombre o nombre completo)
+=======
+        // Buscar contacto de forma inteligente (insensible a tildes, soporta nombre, apellido o nombre completo)
+>>>>>>> 9dccaebf287e05786454a6e222a1f42d984d5a85
         val contacto = buscarContactoPorNombre(cleanName)
             ?: return@withContext Result.failure(NoSuchElementException("No se encontró a '$cleanName' en los contactos familiares"))
 
@@ -107,7 +113,20 @@ class ChatRepository(context: Context) {
         return contactoDao.getAllContactos()
     }
 
+    private fun normalizeText(input: String): String {
+        return Normalizer.normalize(input.lowercase().trim(), Normalizer.Form.NFD)
+            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+            .replace(Regex("[^a-z0-9\\s]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+    }
+
+    suspend fun getContactosDirecto(): List<ContactoEmergenciaEntity> = withContext(Dispatchers.IO) {
+        contactoDao.getAllContactosDirecto()
+    }
+
     suspend fun buscarContactoPorNombre(nombre: String): ContactoEmergenciaEntity? = withContext(Dispatchers.IO) {
+<<<<<<< HEAD
         val q = nombre.trim().lowercase()
         if (q.isBlank()) return@withContext null
 
@@ -119,56 +138,52 @@ class ChatRepository(context: Context) {
             val full = "${c.nombre} ${c.apellido}".lowercase()
             q.contains(nom) || nom.contains(q) || full.contains(q) || q.contains(full)
         }
+=======
+        val target = normalizeText(nombre)
+        if (target.isBlank()) return@withContext null
+
+        val todos = contactoDao.getAllContactosDirecto()
+        // 1. Coincidencia exacta por nombre completo, nombre o apellido
+        todos.firstOrNull { c ->
+            val nom = normalizeText(c.nombre)
+            val ape = normalizeText(c.apellido)
+            val full = "$nom $ape".trim()
+            target == full || target == nom || target == ape
+        }?.let { return@withContext it }
+
+        // 2. Coincidencia por inclusión (ej. "mi hija claudia perez" -> contiene "claudia")
+        val targetWords = target.split(" ").filter { it.length >= 3 }
+        todos.firstOrNull { c ->
+            val nom = normalizeText(c.nombre)
+            val ape = normalizeText(c.apellido)
+            val full = "$nom $ape".trim()
+            target.contains(full) || full.contains(target) ||
+                    (nom.isNotBlank() && nom in targetWords) ||
+                    (ape.isNotBlank() && ape in targetWords)
+        }?.let { return@withContext it }
+
+        // 3. Fallback a consulta SQL
+        contactoDao.findContactoByName(nombre.trim())
+>>>>>>> 9dccaebf287e05786454a6e222a1f42d984d5a85
     }
 
     suspend fun getContactoById(id: Long): ContactoEmergenciaEntity? = withContext(Dispatchers.IO) {
         contactoDao.getContactoById(id)
     }
 
+    suspend fun getPacienteById(id: Long): PacienteEntity? = withContext(Dispatchers.IO) {
+        pacienteDao.getPacienteById(id)
+    }
+
     suspend fun getPaciente(): PacienteEntity? = withContext(Dispatchers.IO) {
-        pacienteDao.getPacienteById(1L)
+        pacienteDao.getPacienteById(1L) ?: pacienteDao.getFirstActivePaciente()
     }
 
     /**
-     * Inicializa datos base si la base de datos está vacía,
-     * para asegurar que la app sea inmediatamente operable para pruebas de chat.
+     * Inicializa el conjunto completo de datos en SQLite si la base de datos está vacía
+     * (50 pacientes, 50 familiares, 10 recordatorios, 5 juegos y 125 sesiones de estimulación).
      */
     suspend fun seedDefaultDataIfEmpty() = withContext(Dispatchers.IO) {
-        try {
-            val pacienteExistente = pacienteDao.getPacienteById(1L)
-            if (pacienteExistente == null) {
-                val pacienteDefecto = PacienteEntity(
-                    Id_paciente = 1L,
-                    Nombre = "Christian",
-                    ape_p = "Carriel",
-                    ape_m = "González",
-                    Fech_nac = "1948-05-14",
-                    edad = 78,
-                    genero = "Masculino"
-                )
-                pacienteDao.insertPaciente(pacienteDefecto)
-                AppLogger.success("ChatRepo", "Paciente base creado: Christian Carriel")
-
-                val contacto1 = ContactoEmergenciaEntity(
-                    id_contacto = 1L,
-                    nombre = "Claudia",
-                    apellido = "Pérez",
-                    numero_tel = 987654321L,
-                    Paciente_Id_paciente = 1L
-                )
-                val contacto2 = ContactoEmergenciaEntity(
-                    id_contacto = 2L,
-                    nombre = "Pedro",
-                    apellido = "Pérez",
-                    numero_tel = 912345678L,
-                    Paciente_Id_paciente = 1L
-                )
-                contactoDao.insertContacto(contacto1)
-                contactoDao.insertContacto(contacto2)
-                AppLogger.success("ChatRepo", "Contactos familiares creados: Claudia Pérez y Pedro Pérez")
-            }
-        } catch (e: Exception) {
-            AppLogger.warn("ChatRepo", "Aviso en inicialización de datos: ${e.message}")
-        }
+        DatabaseSeeder.seedIfNeeded(db)
     }
 }

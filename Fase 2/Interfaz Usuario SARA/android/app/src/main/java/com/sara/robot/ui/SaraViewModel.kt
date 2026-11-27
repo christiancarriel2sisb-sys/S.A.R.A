@@ -11,6 +11,8 @@ import com.sara.robot.data.SecurePreferences
 import com.sara.robot.voice.TextToSpeechManager
 import com.sara.robot.voice.VoiceInputManager
 import kotlinx.coroutines.Job
+//importar delay para los temporizadores de freno automatico
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -89,6 +91,8 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
     // Control de streaming y cancelación reactiva (Fase 1: Job Cancelable)
     private var streamJob: Job? = null
 
+    //job cancelable para controlar la duración de los movimientos por voz
+    private var movementJob: Job? = null
     // Acumulador de fragmentos para oraciones (Fase 2: Sentence Chunking)
     private val sentenceBuffer = StringBuilder()
 
@@ -185,17 +189,16 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+<<<<<<< HEAD
         // Inicializar datos del chat, juegos cognitivos base y observador reactivo de mensajes entrantes
+=======
+        // Inicializar datos semilla en SQLite (50 pacientes, 50 familiares, 10 recordatorios,
+        // 5 juegos y su historial de estimulación) y luego iniciar observadores reactivos
+>>>>>>> 9dccaebf287e05786454a6e222a1f42d984d5a85
         viewModelScope.launch {
             chatRepository.seedDefaultDataIfEmpty()
             cognitiveAnalyticsRepository.asegurarJuegosBase()
             iniciarObservadorMensajesEntrantes()
-        }
-
-        // Inicializar repositorio de recordatorios: purga de testeos y subproceso diario de carga en RAM
-        viewModelScope.launch {
-            val prefs = application.getSharedPreferences("sara_reminders_prefs", android.content.Context.MODE_PRIVATE)
-            recordatorioRepository.purgarParaNuevosTesteosSiEsNecesario(prefs)
             recordatorioRepository.iniciarSubprocesoDiario(viewModelScope)
         }
 
@@ -435,6 +438,15 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
             ejecutarLimpiarRecordatorios()
             return
         }
+        //detección directa de llamado por voz ("Sara", "Sara ven", "ven aquí", "acércate", "avanza", "detente")
+        //antes de pasar a Jev/Gemini para garantizar que el robot avance siempre al llamarlo (0 tokens)
+        if (esLlamadoParaAvanzar(userText)) {
+            val updatedMessages = _uiState.value.messages +
+                    ChatMessage(role = "user", text = userText)
+            _uiState.update { it.copy(messages = updatedMessages) }
+            ejecutarComandoMovimientoOBusqueda(userText)
+            return
+        }
 
         // =========================================================================
         // 1. ORQUESTACIÓN CENTRAL MEDIANTE RED NEURONAL JEV (0 TOKENS / ON-DEVICE)
@@ -454,6 +466,10 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
                 com.sara.robot.navigation.reasoning.JevIntentModule.MUSICA -> {
                     val (accion, query) = parseMusicIntent(userText)
                     ejecutarComandoMultimedia(accion, query)
+                    return
+                }
+                com.sara.robot.navigation.reasoning.JevIntentModule.MUSICA_PAUSA_QUITAR -> {
+                    ejecutarComandoPausaOQuitarMusica(userText)
                     return
                 }
                 com.sara.robot.navigation.reasoning.JevIntentModule.CHAT_FAMILIAR -> {
@@ -704,17 +720,37 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Ejecuta la orden de pausar, quitar/detener o reanudar la música cuando Jev
+     * activa el módulo MUSICA_PAUSA_QUITAR.
+     */
+    fun ejecutarComandoPausaOQuitarMusica(text: String) {
+        val t = text.lowercase().trim()
+        val accion = when {
+            t.contains("reanud") || t.contains("continu") || t.contains("sigue") -> "reanudar"
+            t.contains("paus") && !t.contains("quit") && !t.contains("deten") && !t.contains("detén") && !t.contains("apag") && !t.contains("sac") -> "pausar"
+            else -> "detener"
+        }
+        AppLogger.success("JevOrchestrator", "Módulo MUSICA_PAUSA_QUITAR ejecutando acción='$accion' para: \"$text\"")
+        ejecutarComandoMultimedia(accion, "")
+    }
+
     fun isMusicCommand(text: String): Boolean {
         val t = text.lowercase().trim()
         return t.startsWith("pon ") || t.startsWith("reproduce") || t.startsWith("toca ") ||
                 t.contains("música") || t.contains("musica") || t.contains("canción") || t.contains("cancion") ||
+<<<<<<< HEAD
                 t.contains("pausa") || t.contains("detén") || t.contains("deten") || t.contains("para la música") ||
                 t.contains("quita") || t.contains("quítala") || t.contains("quitala") ||
                 t.contains("apaga la") || t.contains("saca la") || t.contains("silencia")
+=======
+                t.contains("pausa") || t.contains("quita") || t.contains("detén") || t.contains("deten") || t.contains("para la música")
+>>>>>>> 9dccaebf287e05786454a6e222a1f42d984d5a85
     }
 
     fun parseMusicIntent(text: String): Pair<String, String> {
         val t = text.lowercase().trim()
+<<<<<<< HEAD
         if (t.contains("pausa")) return "pausar" to ""
         if (
             t.contains("quita") || t.contains("quítala") || t.contains("quitala") ||
@@ -727,6 +763,17 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
             t.contains("para la música") || t.contains("para la musica") || t.contains("stop")
         ) return "detener" to ""
         if (t.contains("reanuda") || t.contains("continua") || t.contains("sigue")) return "reanudar" to ""
+=======
+        if (t.contains("reanud") || t.contains("continua") || t.contains("continúa") || t.contains("sigue")) return "reanudar" to ""
+        if (t.contains("quita") || t.contains("quítalo") || t.contains("quitalo") || t.contains("quítala") || t.contains("quitala") ||
+            t.contains("saca la") || t.contains("sacar la") || t.contains("apaga") || t.contains("corta la") ||
+            t.contains("detén") || t.contains("deten") || t.contains("para la música") || t.contains("para la musica") ||
+            t.contains("parar la") || t.contains("silencia") || t.contains("basta de") || t.contains("deja de tocar") || t.contains("stop")
+        ) {
+            return "detener" to ""
+        }
+        if (t.contains("paus")) return "pausar" to ""
+>>>>>>> 9dccaebf287e05786454a6e222a1f42d984d5a85
 
         var query = t
         val prefixes = listOf(
@@ -805,31 +852,64 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
     fun isChatCommand(text: String): Boolean {
         val t = text.lowercase().trim()
         return t.contains("dile a ") || t.contains("avísale a ") || t.contains("avisale a ") ||
-                t.contains("mándale a ") || t.contains("mandale a ") || t.contains("mándale un mensaje a ") ||
-                t.contains("mandale un mensaje a ") || t.contains("envíale a ") || t.contains("enviale a ") ||
-                t.contains("envíale un mensaje a ") || t.contains("enviale un mensaje a ") ||
-                t.contains("escríbele a ") || t.contains("escribe a ") || t.contains("mándale decir a ") ||
-                t.contains("mandale decir a ")
+                t.contains("recuérdale a ") || t.contains("recuerdale a ") ||
+                t.contains("mándale a ") || t.contains("mandale a ") || t.contains("mándale un mensaje") ||
+                t.contains("mandale un mensaje") || t.contains("envíale a ") || t.contains("enviale a ") ||
+                t.contains("envíale un mensaje") || t.contains("enviale un mensaje") ||
+                t.contains("enviar mensaje") || t.contains("mandar mensaje") ||
+                t.contains("enviar un mensaje") || t.contains("mandar un mensaje") ||
+                t.contains("escríbele a ") || t.contains("escribele a ") || t.contains("escribe a ") ||
+                t.contains("mándale decir a ") || t.contains("mandale decir a ")
     }
 
-    fun parseChatIntent(text: String): Pair<String, String>? {
+    fun parseChatIntent(
+        text: String,
+        contactosDisponibles: List<com.sara.robot.data.local.entity.ContactoEmergenciaEntity> = emptyList()
+    ): Pair<String, String>? {
         val t = text.trim()
         val lower = t.lowercase()
+
+        // 1. Si tenemos los contactos de la BD, intentar detectar cuál contacto fue mencionado en la frase
+        for (c in contactosDisponibles) {
+            val nomLower = c.nombre.lowercase()
+            val fullLower = "${c.nombre} ${c.apellido}".lowercase()
+            val matchedName = when {
+                lower.contains(fullLower) -> fullLower
+                Regex("\\b${Regex.escape(nomLower)}\\b").containsMatchIn(lower) -> nomLower
+                else -> null
+            }
+            if (matchedName != null) {
+                val idx = lower.indexOf(matchedName)
+                val afterName = t.substring(idx + matchedName.length).trim()
+                val cleanedMsg = afterName
+                    .replaceFirst(Regex("^(?i)(que|diciendo que|diciendo|para decirle que|para decirle|:|,)\\s*"), "")
+                    .trim()
+                if (cleanedMsg.isNotBlank()) {
+                    return "${c.nombre} ${c.apellido}" to cleanedMsg
+                }
+            }
+        }
+
+        // 2. Fallback por prefijos lingüísticos
         val triggers = listOf(
             "mándale un mensaje a ", "mandale un mensaje a ",
             "envíale un mensaje a ", "enviale un mensaje a ",
+            "mandar un mensaje a ", "enviar un mensaje a ",
+            "mandar mensaje a ", "enviar mensaje a ",
+            "mensaje para ", "mensaje a ",
             "mándale decir a ", "mandale decir a ",
+            "recuérdale a ", "recuerdale a ",
             "dile a ", "avísale a ", "avisale a ",
             "mándale a ", "mandale a ",
             "envíale a ", "enviale a ",
-            "escríbele a ", "escribe a "
+            "escríbele a ", "escribele a ", "escribe a "
         )
 
         for (trigger in triggers) {
             val idx = lower.indexOf(trigger)
             if (idx != -1) {
                 val afterTrigger = t.substring(idx + trigger.length).trim()
-                val splitWords = listOf(" que ", " diciendo que ", ": ")
+                val splitWords = listOf(" diciendo que ", " para decirle que ", " que ", ": ")
                 for (split in splitWords) {
                     val splitIdx = afterTrigger.indexOf(split, ignoreCase = true)
                     if (splitIdx != -1) {
@@ -849,6 +929,12 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
         return null
     }
 
+    /**
+     * Cuando Jev detecta la intención de enviar un mensaje familiar (CHAT_FAMILIAR),
+     * activa la API de Gemini para separar con precisión para quién es el mensaje (destinatario)
+     * y cuál es el mensaje a enviar, guardándolo luego en SQLite para que se visualice
+     * inmediatamente en el chat del familiar pertinente.
+     */
     fun ejecutarComandoChat(userText: String) {
         val lower = userText.lowercase().trim()
         // Si el usuario pide leer sus mensajes del chat familiar
@@ -857,6 +943,7 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
+<<<<<<< HEAD
         AppLogger.info("ChatRepo", "Jev activó el Módulo de Chat. Consultando a Gemini para extraer JSON {destinatario, mensaje}...")
         _uiState.update { it.copy(isThinking = true, faceState = "THINKING") }
 
@@ -901,8 +988,75 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
             }.onFailure { err ->
                 AppLogger.error("ChatRepo", "Fallo al enviar mensaje a '${contactoEncontrado.nombre}': ${err.message}")
                 hablarTextoDirecto("No pude enviar el mensaje a ${contactoEncontrado.nombre}: ${err.message}")
+=======
+        _uiState.update {
+            it.copy(
+                isThinking = true,
+                faceState = "THINKING",
+                errorMessage = null
+            )
+        }
+
+        viewModelScope.launch {
+            val contactos = chatRepository.getContactosDirecto()
+            val nombresContactos = contactos.map { "${it.nombre} ${it.apellido}" }
+
+            AppLogger.info(
+                "JevOrchestrator",
+                "Jev activó CHAT_FAMILIAR -> Consultando a Gemini API para separar destinatario y mensaje de: \"$userText\""
+            )
+
+            // 1. Extraer destinatario y mensaje mediante la API de Gemini (con fallback local si no hay red/clave)
+            val extraidoPorGemini = geminiRepository.extraerDestinatarioYMensajeChat(userText, nombresContactos)
+            val parsed = extraidoPorGemini ?: parseChatIntent(userText, contactos)
+
+            if (parsed == null) {
+                hablarTextoDirecto("¿A qué familiar deseas enviarle el mensaje y qué te gustaría decirle?")
+                return@launch
+            }
+
+            val (destinatario, mensaje) = parsed
+            AppLogger.success(
+                "SaraViewModel",
+                "Mensaje separado (vía ${if (extraidoPorGemini != null) "Gemini API" else "Parser Local"}): destinatario='$destinatario', mensaje='$mensaje'"
+            )
+
+            val result = chatRepository.enviarMensajeDesdePaciente(destinatario, mensaje)
+            result.onSuccess { msgGuardado ->
+                val contactoReal = chatRepository.getContactoById(msgGuardado.Contacto_emergencia_id_contacto)
+                val nombreMostrar = contactoReal?.let { "${it.nombre} ${it.apellido}" } ?: destinatario
+                val respuesta = "Listo, le envié tu mensaje a $nombreMostrar: \"$mensaje\""
+                hablarTextoDirecto(respuesta)
+            }.onFailure { err ->
+                val avisoError = when (err) {
+                    is NoSuchElementException -> "No encontré a $destinatario en tus contactos familiares. Puedes verificarlo en la vista de administrador."
+                    else -> "No pude enviar el mensaje a $destinatario: ${err.message}"
+                }
+                hablarTextoDirecto(avisoError)
+>>>>>>> 9dccaebf287e05786454a6e222a1f42d984d5a85
             }
         }
+    }
+
+    //reconocimiento directo de llamados por voz y movimiento con freno automático temporizado >>>
+    private fun esLlamadoParaAvanzar(text: String): Boolean {
+        val t = text.lowercase().trim()
+            .replace("á", "a").replace("é", "e").replace("í", "i")
+            .replace("ó", "o").replace("ú", "u")
+            .replace(Regex("[^a-z0-9\\s]"), "")
+            .replace(Regex("\\s+"), " ")
+        return t == "sara" ||
+                t == "hola sara" ||
+                t == "oye sara" ||
+                t.contains("sara ven") ||
+                t.contains("ven sara") ||
+                t.contains("ven aqui") ||
+                t.contains("ven aca") ||
+                t.contains("ven para aca") ||
+                t.contains("acercate") ||
+                t.contains("avanza") ||
+                t.contains("detente") ||
+                t.contains("frena")
     }
 
     /**
@@ -912,28 +1066,46 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
         val lower = userText.lowercase().trim()
         AppLogger.info("JevOrchestrator", "Ejecutando acción de Movimiento/Búsqueda Facial (0 tokens): \"$userText\"")
 
+        movementJob?.cancel()
+
         when {
-            lower.contains("deten") || lower.contains("detén") || lower.contains("frena") || lower.contains("para") && !lower.contains("para aca") && !lower.contains("para acá") -> {
+            lower.contains("deten") || lower.contains("detén") || lower.contains("frena") || 
+               (lower.contains("para") && !lower.contains("para aca") && !lower.contains("para acá")) -> {
                 enviarComando("6")
                 hablarTextoDirecto("Motores detenidos.")
             }
             lower.contains("izquierda") -> {
-                enviarComando("2")
                 hablarTextoDirecto("Girando hacia la izquierda.")
+                movementJob = viewModelScope.launch {
+                    enviarComando("2")
+                    delay(500)
+                    enviarComando("6")
+                }
             }
             lower.contains("derecha") -> {
+            hablarTextoDirecto("Girando hacia la derecha.")
+            movementJob = viewModelScope.launch {
                 enviarComando("3")
-                hablarTextoDirecto("Girando hacia la derecha.")
-            }
+                delay(500)
+                enviarComando("6")
+                }
+            }            
             lower.contains("busca") || lower.contains("encuentra") || lower.contains("donde esta") || lower.contains("dónde está") -> {
-                // Iniciar rotación de búsqueda 360° en chasis y verificar identidad en base biométrica
-                enviarComando("2")
-                hablarTextoDirecto("Activando reconocimiento facial MobileFaceNet y giro de búsqueda para localizar a la persona.")
+                hablarTextoDirecto("Buscando a la persona.")
+                movementJob = viewModelScope.launch {
+                    enviarComando("2")
+                    delay(600)
+                    enviarComando("6")
+                }
             }
             else -> {
                 // Avanzar / acercarse ("ven para acá", "acércate", "camina")
-                enviarComando("1")
                 hablarTextoDirecto("Enseguida, me estoy acercando hacia ti.")
+                movementJob = viewModelScope.launch {
+                enviarComando("1")
+                delay(3500)
+                enviarComando("6")
+                }
             }
         }
     }
@@ -1130,6 +1302,15 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun ejecutarComandoRecordatorio(userText: String) {
+        // Si la frase detectada corresponde en realidad al envío de un mensaje a un familiar
+        // (ej. "avísale a Claudia que...", "recuérdale a Pedro que...", "mándale un mensaje..."),
+        // redirigir al flujo de Chat Familiar con extracción por Gemini.
+        if (isChatCommand(userText)) {
+            AppLogger.info("JevOrchestrator", "Frase con intención de mensaje familiar detectada en RECORDATORIO -> Redirigiendo a Chat Familiar + Gemini")
+            ejecutarComandoChat(userText)
+            return
+        }
+
         // Estructura de Log Requerida - Paso 1: Recordatorio recibido
         AppLogger.info("Recordatorio", "Recordatorio recibido: \"$userText\"")
 
