@@ -20,7 +20,8 @@ enum class JevIntentModule(
     MUSICA(1, "Módulo de Música y Multimedia", 0xFFFF4757, true),
     CHAT_FAMILIAR(2, "Módulo de Chat Familiar", 0xFF8A7DFF, true),
     MOVIMIENTO_ROSTRO(3, "Módulo de Movimiento y Búsqueda Facial", 0xFF00F0FF, true),
-    CONVERSACION_LIBRE(4, "Conversación Abierta (Fallback Gemini)", 0xFF2ED573, false);
+    ESTIMULACION_COGNITIVA(4, "Módulo de Estimulación Cognitiva", 0xFF00FFCC, true),
+    CONVERSACION_LIBRE(5, "Conversación Abierta (Fallback Gemini)", 0xFF2ED573, false);
 
     companion object {
         fun fromIndex(idx: Int): JevIntentModule = entries.first { it.index == idx }
@@ -172,6 +173,10 @@ object JevNeuralIntentClassifier {
             "ponme un tema de rock clasico",
             "pausa la musica por favor",
             "deten la cancion",
+            "quita la musica por favor",
+            "quita esa cancion",
+            "apaga la musica",
+            "saca la musica",
             "sube el volumen de la musica",
             "baja un poco el volumen",
             "pon canciones de violeta parra",
@@ -216,7 +221,21 @@ object JevNeuralIntentClassifier {
             "rote en 360 grados para buscarme"
         )
 
-        // 5. CONVERSACIÓN ABIERTA (FALLBACK A GEMINI)
+        // 5. MÓDULO DE ESTIMULACIÓN COGNITIVA (5 JUEGOS)
+        val frasesEstimulacion = listOf(
+            "quiero jugar a un juego de memoria",
+            "vamos a jugar a la trivia de epoca",
+            "juguemos a verdadero o falso",
+            "abrir estimulacion cognitiva",
+            "quiero hacer ejercicios de memoria",
+            "juguemos a quien soy",
+            "quiero jugar a completar la cancion",
+            "juguemos a que paso primero",
+            "entretenerme con un juego mental",
+            "evaluacion cognitiva con juegos"
+        )
+
+        // 6. CONVERSACIÓN ABIERTA (FALLBACK A GEMINI)
         val frasesConversacion = listOf(
             "como estas hoy sara",
             "me siento un poco solo y triste",
@@ -236,6 +255,7 @@ object JevNeuralIntentClassifier {
         frasesMusica.forEach { trainingSamples.add(JevTrainingSample(it, JevIntentModule.MUSICA)) }
         frasesChat.forEach { trainingSamples.add(JevTrainingSample(it, JevIntentModule.CHAT_FAMILIAR)) }
         frasesMovimiento.forEach { trainingSamples.add(JevTrainingSample(it, JevIntentModule.MOVIMIENTO_ROSTRO)) }
+        frasesEstimulacion.forEach { trainingSamples.add(JevTrainingSample(it, JevIntentModule.ESTIMULACION_COGNITIVA)) }
         frasesConversacion.forEach { trainingSamples.add(JevTrainingSample(it, JevIntentModule.CONVERSACION_LIBRE)) }
 
         totalEpochs = 0

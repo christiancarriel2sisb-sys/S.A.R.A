@@ -184,12 +184,17 @@ class ReproductorManager(context: Context) {
             it.copy(
                 isPlaying = false,
                 isBuffering = false,
+                currentTitle = "",
+                currentArtist = "",
+                currentThumbnailUrl = "",
+                currentVideoId = "",
                 currentPositionMs = 0L,
-                currentVideoId = ""
+                durationMs = 0L,
+                errorMessage = null
             )
         }
         stopProgressTracker()
-        AppLogger.info("ReproductorManager", "Reproducción detenida.")
+        AppLogger.info("ReproductorManager", "Reproducción detenida y pista quitada.")
     }
 
     fun setVolumen(volumen: Float) {

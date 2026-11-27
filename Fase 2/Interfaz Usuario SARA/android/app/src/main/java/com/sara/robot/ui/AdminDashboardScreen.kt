@@ -37,6 +37,9 @@ import com.sara.robot.core.AppLogger
 import com.sara.robot.core.ModuleMonitorStatus
 import com.sara.robot.core.ModuleOperationalState
 import com.sara.robot.core.SaraModule
+import com.sara.robot.data.CognitiveAnalyticsRepository
+import com.sara.robot.data.CognitiveTrendStatus
+import com.sara.robot.data.PatientCognitiveSummary
 import com.sara.robot.data.local.database.SaraAppDatabase
 import com.sara.robot.data.local.entity.ContactoEmergenciaEntity
 import com.sara.robot.data.local.entity.PacienteEntity
@@ -49,6 +52,7 @@ enum class AdminSidebarTool(val title: String, val icon: ImageVector) {
     FAMILIARES("Familiares", Icons.Default.FamilyRestroom),
     RECORDATORIOS("Recordatorios", Icons.Default.Alarm),
     MUSICA("Música", Icons.Default.MusicNote),
+    ESTIMULACION("Estimulación", Icons.Default.Psychology),
     CONTROL_SARA("Control de Sara", Icons.Default.MonitorHeart)
 }
 
@@ -367,6 +371,16 @@ fun AdminDashboardScreen(
                         onSwitchToVision = { currentTool = AdminSidebarTool.CONTROL_SARA },
                         onSwitchToNavigation = { currentTool = AdminSidebarTool.CONTROL_SARA },
                         onSwitchToReminders = { currentTool = AdminSidebarTool.RECORDATORIOS }
+                    )
+                }
+
+                AdminSidebarTool.ESTIMULACION -> {
+                    AdminEstimulacionSection(
+                        searchQuery = searchQuery,
+                        onSearchQueryChange = { searchQuery = it },
+                        matchingPatients = activePatients,
+                        selectedPatient = selectedPatient,
+                        onSelectPatient = { selectedPatient = it }
                     )
                 }
 
@@ -1646,6 +1660,239 @@ private fun ModuleHealthCard(
                         color = Color(0xFF00F0FF),
                         fontSize = 9.5.sp
                     )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * ============================================================================
+ * 6. SECCIÓN ESTIMULACIÓN COGNITIVA (EVOLUCIÓN LONGITUDINAL Y ALERTA >= 15%)
+ * ============================================================================
+ */
+@Composable
+private fun AdminEstimulacionSection(
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
+    matchingPatients: List<PacienteEntity>,
+    selectedPatient: PacienteEntity?,
+    onSelectPatient: (PacienteEntity) -> Unit
+) {
+    val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
+    val analyticsRepo = remember { CognitiveAnalyticsRepository(context) }
+    val coroutineScope = rememberCoroutineScope()
+
+    var summary by remember { mutableStateOf<PatientCognitiveSummary?>(null) }
+    var generatedMdReport by remember { mutableStateOf<Pair<String, String>?>(null) }
+
+    LaunchedEffect(selectedPatient) {
+        val pac = selectedPatient
+        summary = if (pac != null) {
+            analyticsRepo.analizarEvolucionPaciente(pac.Id_paciente)
+        } else null
+    }
+
+    Box(modifier = Modifier.fillMaxSize().padding(14.dp)) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Buscador reutilizable de paciente
+            Surface(
+                color = Color(0xFF101022),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, Color(0x3300F0FF))
+            ) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ReusablePatientSearchModule(
+                        searchQuery = searchQuery,
+                        onSearchQueryChange = onSearchQueryChange,
+                        matchingPatients = matchingPatients,
+                        selectedPatient = selectedPatient,
+                        onSelectPatient = onSelectPatient,
+                        compactMode = true
+                    )
+                }
+            }
+
+            if (selectedPatient == null || summary == null) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("Selecciona un paciente arriba para ver su evolución cognitiva.", color = Color.Gray)
+                }
+            } else {
+                val sum = summary!!
+                val alertColor = if (sum.hasAnyDeteriorationAlert) Color(0xFFFF4757) else Color(0xFF2ED573)
+
+                // Banner de Estado Global y Botón de Informe Clínico .md
+                Surface(
+                    color = alertColor.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.2.dp, alertColor)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "EVOLUCIÓN COGNITIVA: ${selectedPatient.Nombre.uppercase()} ${selectedPatient.ape_p.uppercase()} • ÍNDICE: ${"%.1f".format(sum.overallScore)}/100",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                            Text(
+                                text = if (sum.hasAnyDeteriorationAlert) {
+                                    "🔴 ALERTA TEMPRANA: Caída ≥ 15% respecto a la línea base detectada en al menos 1 dominio"
+                                } else {
+                                    "🟢 Sin alertas de deterioro (Sesiones registradas: ${sum.totalSessionsCompleted})"
+                                },
+                                color = alertColor,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        Button(
+                            onClick = {
+                                val (file, content) = analyticsRepo.generarInformeCognitivoMarkdown(selectedPatient, sum)
+                                generatedMdReport = Pair(file.absolutePath, content)
+                                Toast.makeText(context, "Informe cognitivo .md guardado", Toast.LENGTH_SHORT).show()
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00F0FF)),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                            modifier = Modifier.height(32.dp)
+                        ) {
+                            Icon(Icons.Default.Description, contentDescription = null, tint = Color.Black, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Informe .MD", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                        }
+                    }
+                }
+
+                // Tarjetas por cada uno de los 5 Dominios Cognitivos
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    items(sum.domainEvaluations, key = { it.gameType.domainTag }) { ev ->
+                        val stColor = when (ev.trendStatus) {
+                            CognitiveTrendStatus.PROGRESO -> Color(0xFF2ED573)
+                            CognitiveTrendStatus.ESTABLE -> Color(0xFF00F0FF)
+                            CognitiveTrendStatus.ALERTA_DETERIORO -> Color(0xFFFF4757)
+                            CognitiveTrendStatus.SIN_DATOS -> Color.Gray
+                        }
+                        Surface(
+                            color = Color(0xFF0E0E1F),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.2.dp, stColor.copy(alpha = 0.6f))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "${ev.gameType.title} [${ev.gameType.domainTag}]",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
+                                    )
+                                    Surface(
+                                        color = stColor.copy(alpha = 0.16f),
+                                        shape = RoundedCornerShape(6.dp)
+                                    ) {
+                                        Text(
+                                            text = ev.trendStatus.label,
+                                            color = stColor,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = ev.gameType.domainName,
+                                    color = Color.LightGray,
+                                    fontSize = 10.sp
+                                )
+                                Text(
+                                    text = "Sesiones: ${ev.totalSessions} | Base: ${"%.1f".format(ev.baselineScore)} | Móvil 3 últ: ${"%.1f".format(ev.movingAverageScore)} | Latencia: ${ev.avgLatencyMs}ms",
+                                    color = Color(0xFF00FFCC),
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Visor de Informe .md Cognitivo
+        if (generatedMdReport != null) {
+            val (path, mdText) = generatedMdReport!!
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xEE000000))
+                    .padding(16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    color = Color(0xFF101022),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.5.dp, Color(0xFF00F0FF)),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    Column(modifier = Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text("📄 INFORME CLÍNICO COGNITIVO (.MD)", color = Color(0xFF00F0FF), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Text("Ruta: $path", color = Color.LightGray, fontSize = 9.5.sp, fontFamily = FontFamily.Monospace)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = {
+                                        clipboardManager.setText(AnnotatedString(mdText))
+                                        Toast.makeText(context, "Informe copiado", Toast.LENGTH_SHORT).show()
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2ED573))
+                                ) {
+                                    Text("Copiar .md", color = Color.Black, fontWeight = FontWeight.Bold)
+                                }
+                                OutlinedButton(onClick = { generatedMdReport = null }) {
+                                    Text("Cerrar", color = Color.White)
+                                }
+                            }
+                        }
+                        Text(
+                            text = mdText,
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color(0xFF080814), RoundedCornerShape(8.dp))
+                                .padding(10.dp)
+                                .verticalScroll(rememberScrollState())
+                        )
+                    }
                 }
             }
         }

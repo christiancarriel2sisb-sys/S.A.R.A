@@ -1,0 +1,87 @@
+================================================================================
+ PROYECTO SARA - MÓDULO DE CONEXIÓN CON GEMINI Y WHISPER (FASE 2)
+ Documento de especificación de código
+================================================================================
+
+--------------------------------------------------------------------------------
+ 0. INSTRUCCIONES GENERALES
+--------------------------------------------------------------------------------
+Eres un agente de IA encargado de construir exclusivamente el código fuente de la 
+Fase 2 (Módulo de Conexión con Gemini y Whisper). Los testeos los realiza el usuario 
+de manera independiente, por lo que debes omitir cualquier caso de prueba automatizado, 
+script de test, informe de pruebas o sección de verificación. Tu objetivo es entregar 
+los archivos funcionales, limpios y modulares que cumplan estrictamente con la creación 
+del código especificado, integrándose sin borrar la fase previa y añadiendo navegación 
+por pestañas o menú.
+
+
+--------------------------------------------------------------------------------
+ 1. OBJETIVO DE LA FASE 2
+--------------------------------------------------------------------------------
+1. Mantener una barra de navegación superior en la aplicación Angular para alternar 
+   dinámicamente entre el Módulo 1 (Dictado de la Fase 1) y el Módulo 2 (Gemini + Whisper).
+2. Implementar en el servidor backend la integración con la API de OpenAI Whisper para 
+   procesar y transcribir fragmentos o archivos de audio enviados desde el cliente.
+3. Configurar el servidor proxy para la API de Gemini (usando la cabecera `x-gemini-key`), 
+   permitiendo la conversación continua de Sara mediante voz procesada por Whisper y 
+   respuestas habladas con síntesis de voz en el navegador.
+
+
+--------------------------------------------------------------------------------
+ 2. ESTRUCTURA DE ARCHIVOS A CREAR Y MODIFICAR
+--------------------------------------------------------------------------------
+ sara/
+ |-- PROGRESO.md                  (Actualizar estado: Fase 1 APROBADA, Fase 2 EN CURSO)
+ |-- server/
+ |   |-- index.js                 (Actualizado: endpoints /api/gemini/check, /api/chat y /api/whisper-stt)
+ |   |-- sara-prompt.js           (Prompt de sistema de Sara y textos fijos)
+ |   |-- validate.js              (Validación estricta del historial y mensajes)
+ |-- web/                         
+ |   |-- src/app/
+ |   |   |-- app.component.ts     (Menú superior de navegación entre módulos)
+ |   |   |-- app.routes.ts        (Configuración de rutas para /dictado y /gemini)
+ |   |   |-- gemini/              (FASE 2)
+ |   |   |   |-- gemini-connection.service.ts
+ |   |   |   |-- whisper-audio.service.ts (Captura fragmentos de audio y los envía al backend)
+ |   |   |-- core/
+ |   |       |-- adapters/        (SpeechSynthesisAdapter, HttpLlmAdapter)
+ |   |       |-- text-utils.ts    (stripMarkdown y splitSentences)
+ |   |       |-- voice-picker.ts  (Selección de voz femenina en español)
+
+
+--------------------------------------------------------------------------------
+ 3. ESPECIFICACIÓN DEL CÓDIGO
+--------------------------------------------------------------------------------
+
+3.1 Servidor Backend con Whisper y Gemini (`server/`)
+- `sara-prompt.js`: Exporta el `SYSTEM_PROMPT` oficial de Sara (robot conversacional, 
+  amable, respuestas de 1 a 3 frases cortas sin markdown, sin generar código/imágenes), 
+  el saludo fijo, la disculpa y el texto de rechazo.
+- `validate.js`: Exporta funciones para validar el cuerpo de las peticiones de chat y los 
+  metadatos de audio recibidos.
+- `index.js`: Actualizado para incluir middleware de parsing, límites de tasa y los endpoints:
+  * `POST /api/gemini/check`: Valida la API key de Gemini enviada por cabecera `x-gemini-key`, 
+    realiza una consulta de prueba al SDK oficial (`@google/genai`) y retorna latencia y estado.
+  * `POST /api/chat`: Valida el historial, inyecta el `SYSTEM_PROMPT` mediante `systemInstruction` 
+    y retorna la respuesta de la IA.
+  * `POST /api/whisper-stt`: Recibe un archivo/fragmento de audio binario (multipart/form-data o buffer) 
+    proveniente del micrófono del cliente y lo procesa utilizando el modelo de Whisper (OpenAI API) 
+    o la librería local configurada, retornando la transcripción de texto resultante.
+
+3.2 Servicios de Audio Whisper y Adaptadores LLM en el Cliente (`web/src/app/`)
+- `whisper-audio.service.ts`: Utiliza `MediaRecorder` o `AudioContext` para capturar fragmentos 
+  de audio del micrófono del usuario y enviarlos mediante peticiones POST al endpoint `/api/whisper-stt` 
+  del servidor para obtener la transcripción en tiempo real o por turnos.
+- `gemini-connection.service.ts`: Gestiona el almacenamiento temporal en memoria/sessionStorage 
+  de la llave de Gemini y coordina las llamadas al endpoint `/api/gemini/check` y `/api/chat`.
+- Utilidades de texto y voz (`text-utils.ts`, `voice-picker.ts`, `SpeechSynthesisAdapter`): 
+  Encargadas de limpiar el formato markdown de las respuestas y verbalizarlas con una voz 
+  femenina en español adecuada.
+
+3.3 Interfaz del Módulo 2 y Menú de Navegación (`web/src/app/`)
+- `app.component.ts`: Contiene la barra de navegación superior fija para alternar fluidamente 
+  entre el Módulo 1 (Dictado local) y el Módulo 2 (Conversación inteligente con Gemini y Whisper).
+- `GeminiComponent` (`/gemini`): 
+  * Tarjeta de configuración para ingresar la API Key de Gemini y comprobar su conectividad.
+  * Tarjeta de interacción conversacional por voz basada en Whisper: botón de escucha, 
+    vúmetro, visualización del historial en burbujas y reproducción por voz de las respuestas de Sara.

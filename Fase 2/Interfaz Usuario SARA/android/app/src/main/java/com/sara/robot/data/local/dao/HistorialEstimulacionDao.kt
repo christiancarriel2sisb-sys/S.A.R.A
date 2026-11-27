@@ -11,8 +11,14 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface HistorialEstimulacionDao {
-    @Query("SELECT * FROM historial_estimulacion WHERE Paciente_Id_paciente = :pacienteId ORDER BY fecha_rea DESC")
+    @Query("SELECT * FROM historial_estimulacion WHERE Paciente_Id_paciente = :pacienteId ORDER BY timestamp DESC")
     fun getHistorialByPaciente(pacienteId: Long): Flow<List<HistorialEstimulacionEntity>>
+
+    @Query("SELECT * FROM historial_estimulacion WHERE Paciente_Id_paciente = :pacienteId ORDER BY timestamp ASC")
+    suspend fun getHistorialByPacienteAsc(pacienteId: Long): List<HistorialEstimulacionEntity>
+
+    @Query("SELECT * FROM historial_estimulacion WHERE Paciente_Id_paciente = :pacienteId AND domain_tag = :domainTag ORDER BY timestamp ASC")
+    suspend fun getHistorialByPacienteAndDomainAsc(pacienteId: Long, domainTag: String): List<HistorialEstimulacionEntity>
 
     @Query("SELECT * FROM historial_estimulacion WHERE id_historial = :id")
     suspend fun getHistorialById(id: Long): HistorialEstimulacionEntity?

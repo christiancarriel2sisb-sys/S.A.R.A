@@ -1,0 +1,385 @@
+================================================================================
+ SARA - CÓDIGO COMPLETO DE LA INTERFAZ GRÁFICA Y NÚCLEO (FRONTEND)
+================================================================================
+
+Este documento contiene todo el código fuente necesario para replicar exactamente la interfaz gráfica de SARA (cara animada SVG a 60 FPS, animaciones de parpadeo, mirada y sonrisa con movimiento de voz, barra de chat inteligente con micrófono/enviar, y panel de configuración de audio/API Key).
+
+---
+
+### 1. Animador de la Cara (Lógica Pura)
+Archivo: `web/src/app/face/face-animator.ts`
+
+```typescript
+export interface FaceAnimState {
+  state: string;
+  mouthOpen: number;
+}
+
+export class FaceAnimator {
+  private gazeX = 0;
+  private gazeY = 0;
+  private targetGazeX = 0;
+  private targetGazeY = 0;
+  
+  private blinkScaleY = 1;
+  private isBlinking = false;
+  private blinkTimer = 0;
+  private nextBlinkInterval = 3000;
+  private doubleBlinkCount = 0;
+
+  private currentMouthOpen = 0;
+  private targetMouthOpen = 0;
+  private mouthTimer = 0;
+  private lastMicromoveTime = 0;
+
+  constructor() {
+    this.scheduleNextBlink();
+  }
+
+  private scheduleNextBlink() {
+    this.nextBlinkInterval = 2500 + Math.random() * 3500;
+  }
+
+  public update(dt: number, animState: FaceAnimState) {
+    const now = performance.now();
+    const isReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (animState.state === 'THINKING') {
+      this.targetGazeX = 14;
+      this.targetGazeY = -9;
+    } else if (animState.state === 'LISTENING') {
+      if (now - this.lastMicromoveTime > 2000) {
+        this.lastMicromoveTime = now;
+        const limit = isReducedMotion ? 4 : 10;
+        this.targetGazeX = (Math.random() - 0.5) * limit;
+        this.targetGazeY = (Math.random() - 0.5) * limit;
+      }
+    } else if (animState.state === 'SPEAKING') {
+      if (now - this.lastMicromoveTime > 1500) {
+        this.lastMicromoveTime = now;
+        const limit = isReducedMotion ? 2 : 6;
+        this.targetGazeX = (Math.random() - 0.5) * limit;
+        this.targetGazeY = (Math.random() - 0.5) * limit;
+      }
+    } else if (animState.state === 'ERROR') {
+      this.targetGazeX = 0;
+      this.targetGazeY = 8;
+    } else {
+      this.targetGazeX = 0;
+      this.targetGazeY = 0;
+    }
+
+    this.gazeX += (this.targetGazeX - this.gazeX) * 0.12;
+    this.gazeY += (this.targetGazeY - this.gazeY) * 0.12;
+
+    this.blinkTimer += dt;
+    if (!this.isBlinking && this.blinkTimer >= this.nextBlinkInterval) {
+      this.isBlinking = true;
+      this.blinkTimer = 0;
+    }
+
+    if (this.isBlinking) {
+      const blinkProgress = this.blinkTimer / 140;
+      if (blinkProgress < 0.5) {
+        this.blinkScaleY = 1 - (blinkProgress * 2) * 0.92;
+      } else if (blinkProgress < 1.0) {
+        this.blinkScaleY = 0.08 + ((blinkProgress - 0.5) * 2) * 0.92;
+      } else {
+        this.blinkScaleY = 1;
+        this.isBlinking = false;
+        this.blinkTimer = 0;
+        if (Math.random() < 0.15 && this.doubleBlinkCount === 0) {
+          this.doubleBlinkCount = 1;
+          this.nextBlinkInterval = 200;
+        } else {
+          this.doubleBlinkCount = 0;
+          this.scheduleNextBlink();
+        }
+      }
+    } else {
+      this.blinkScaleY = 1;
+    }
+
+    if (animState.state === 'SPEAKING') {
+      this.mouthTimer += dt;
+      if (this.mouthTimer > 100) {
+        this.mouthTimer = 0;
+        this.targetMouthOpen = 0.2 + Math.random() * 0.8;
+      }
+    } else {
+      this.targetMouthOpen = 0;
+    }
+
+    this.currentMouthOpen += (this.targetMouthOpen - this.currentMouthOpen) * 0.35;
+
+    let glowDeviation = 6;
+    if (animState.state === 'LISTENING') {
+      glowDeviation = 5 + Math.sin(now / 300) * 3;
+    }
+    if (isReducedMotion) glowDeviation = 6;
+
+    let dimOpacity = 1;
+    if (animState.state === 'IDLE') dimOpacity = 0.45;
+    if (animState.state === 'ERROR') dimOpacity = 0.35;
+
+    return {
+      gazeX: this.gazeX,
+      gazeY: this.gazeY,
+      blinkScaleY: this.blinkScaleY,
+      mouthOpen: Number(this.currentMouthOpen.toFixed(2)),
+      glowDeviation,
+      dimOpacity
+    };
+  }
+}
+```
+
+---
+
+### 2. Componente de la Cara (SVG con Sonrisa y 60 FPS)
+Archivo: `web/src/app/face/face.component.ts`
+
+```typescript
+import { Component, ElementRef, Input, NgZone, OnDestroy, OnInit, ViewChild } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { FaceAnimator } from './face-animator';
+
+@Component({
+  selector: 'app-face',
+  standalone: true,
+  imports: [CommonModule],
+  template: `
+    <svg #faceSvg
+         xmlns="http://www.w3.org/2000/svg"
+         viewBox="0 0 800 480"
+         preserveAspectRatio="xMidYMid meet"
+         [attr.data-state]="state"
+         aria-label="Cara de Sara"
+         style="width: 100%; height: 100%; display: block; background: #000;">
+      
+      <defs>
+        <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+          <feGaussianBlur #blurFilter stdDeviation="6" result="coloredBlur"/>
+          <feMerge>
+            <feMergeNode in="coloredBlur"/>
+            <feMergeNode in="SourceGraphic"/>
+          </feMerge>
+        </filter>
+      </defs>
+
+      <rect width="800" height="480" fill="#000"/>
+      <rect x="20" y="20" width="760" height="440" rx="90" fill="#05050A" stroke="#14142A" stroke-width="2"/>
+
+      <g #faceGroup [style.opacity]="dimOpacity">
+        <g #leftEyeGroup transform="translate(290, 190)">
+          <circle cx="0" cy="0" r="52" fill="none" stroke="#6B5BFF" stroke-width="22" filter="url(#glow)"/>
+        </g>
+        <g #rightEyeGroup transform="translate(510, 190)">
+          <circle cx="0" cy="0" r="52" fill="none" stroke="#6B5BFF" stroke-width="22" filter="url(#glow)"/>
+        </g>
+        <path #mouthPath
+              d="M 310 338 Q 400 352 490 338 L 490 350 Q 400 364 310 350 Z"
+              fill="#6B5BFF"
+              filter="url(#glow)"
+              [attr.data-mouth-open]="mouthOpenAttr"/>
+      </g>
+    </svg>
+  `,
+  styles: [`
+    :host { display: block; width: 100vw; height: 100vh; background: #000; }
+  `]
+})
+export class FaceComponent implements OnInit, OnDestroy {
+  @Input() state: string = 'IDLE';
+
+  @ViewChild('leftEyeGroup') leftEyeGroup!: ElementRef;
+  @ViewChild('rightEyeGroup') rightEyeGroup!: ElementRef;
+  @ViewChild('mouthPath') mouthPath!: ElementRef;
+  @ViewChild('blurFilter') blurFilter!: ElementRef;
+  @ViewChild('faceGroup') faceGroup!: ElementRef;
+
+  public mouthOpenAttr: number = 0;
+  public dimOpacity: number = 1;
+
+  private animator = new FaceAnimator();
+  private animFrameId: number = 0;
+  private lastTime: number = 0;
+
+  constructor(private ngZone: NgZone) {}
+
+  ngOnInit() {
+    this.ngZone.runOutsideAngular(() => {
+      this.lastTime = performance.now();
+      const loop = (time: number) => {
+        const dt = time - this.lastTime;
+        this.lastTime = time;
+
+        const res = this.animator.update(dt, { state: this.state, mouthOpen: 0 });
+        this.mouthOpenAttr = res.mouthOpen;
+        this.dimOpacity = res.dimOpacity;
+
+        if (this.leftEyeGroup && this.rightEyeGroup) {
+          const leftTransform = `translate(290, 190) translate(${res.gazeX}, ${res.gazeY}) scale(1, ${res.blinkScaleY})`;
+          const rightTransform = `translate(510, 190) translate(${res.gazeX}, ${res.gazeY}) scale(1, ${res.blinkScaleY})`;
+          this.leftEyeGroup.nativeElement.setAttribute('transform', leftTransform);
+          this.rightEyeGroup.nativeElement.setAttribute('transform', rightTransform);
+        }
+
+        if (this.mouthPath) {
+          const o = res.mouthOpen;
+          const w = 180 - 20 * o;
+          const x1 = 400 - w / 2;
+          const x2 = 400 + w / 2;
+          const topCurveY = 338 - (8 * o);
+          const topControlY = 352 - (4 * o);
+          const botControlY = 364 + (55 * o);
+          const botEdgeY = 350 + (12 * o);
+
+          const d = `M ${x1} ${topCurveY} Q 400 ${topControlY} ${x2} ${topCurveY} L ${x2} ${botEdgeY} Q 400 ${botControlY} ${x1} ${botEdgeY} Z`;
+          this.mouthPath.nativeElement.setAttribute('d', d);
+        }
+
+        if (this.blurFilter) {
+          this.blurFilter.nativeElement.setAttribute('stdDeviation', res.glowDeviation);
+        }
+
+        this.animFrameId = requestAnimationFrame(loop);
+      };
+      this.animFrameId = requestAnimationFrame(loop);
+    });
+  }
+
+  ngOnDestroy() {
+    if (this.animFrameId) cancelAnimationFrame(this.animFrameId);
+  }
+}
+```
+
+---
+
+### 3. Componente Raíz con Barra de Chat Inteligente (Micrófono / Enviar)
+Archivo: `web/src/app/app.component.ts`
+
+```typescript
+import { Component, inject } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { FaceComponent } from './face/face.component';
+import { ConversationService } from './core/conversation.service';
+import { SettingsComponent } from './settings/settings.component';
+import { SPEECH_RECOGNITION_PORT } from './core/ports/speech-recognition.port';
+
+@Component({
+  selector: 'app-root',
+  standalone: true,
+  imports: [CommonModule, FormsModule, FaceComponent, SettingsComponent],
+  template: `
+    <div class="app-container" (click)="onScreenTouch()" role="button">
+      <app-face [state]="conversation.state()"></app-face>
+      <app-settings (click)="$event.stopPropagation()"></app-settings>
+
+      <div class="chat-bar" (click)="$event.stopPropagation()">
+        <input type="text"
+               [(ngModel)]="textInput"
+               (input)="onUserTyping()"
+               (keyup.enter)="sendText()"
+               [placeholder]="isListeningMic ? 'Escuchando tu voz...' : 'Escribe o usa el micrófono...'" />
+        
+        <button class="btn-action"
+                [class.listening]="isListeningMic"
+                (click)="onActionClick()">
+          @if (isManualTyping) {
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+          } @else {
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v1a7 7 0 0 1-14 0v-1"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line></svg>
+          }
+        </button>
+      </div>
+
+      @if (conversation.state() === 'IDLE' || conversation.state() === 'ERROR') {
+        <div class="overlay">
+          <div class="message-box">
+            <p class="main-msg">Toca la pantalla, usa el micrófono o escribe para despertar a Sara</p>
+          </div>
+        </div>
+      }
+    </div>
+  `,
+  styles: [`
+    .app-container { position: relative; width: 100vw; height: 100vh; background: #000; overflow: hidden; cursor: pointer; }
+    .overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 10; }
+    .message-box { background: rgba(5, 5, 10, 0.85); border: 1px solid #14142A; padding: 20px 32px; border-radius: 16px; text-align: center; }
+    .main-msg { color: #8A7DFF; font-family: sans-serif; font-size: 1.1rem; margin: 0; }
+    .chat-bar { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; background: rgba(13, 13, 26, 0.9); border: 1px solid #6B5BFF; padding: 6px 6px 6px 16px; border-radius: 30px; z-index: 1000; width: 90%; max-width: 500px; align-items: center; }
+    .chat-bar input { flex: 1; background: transparent; border: none; color: #fff; font-size: 0.95rem; outline: none; }
+    .btn-action { background: #6B5BFF; color: #fff; border: none; width: 42px; height: 42px; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+    .btn-action.listening { background: #ff4757; animation: pulse 1.5s infinite; }
+    @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(255, 71, 87, 0.6); } 70% { box-shadow: 0 0 0 10px rgba(255, 71, 87, 0); } 100% { box-shadow: 0 0 0 0 rgba(255, 71, 87, 0); } }
+  `]
+})
+export class AppComponent {
+  public conversation = inject(ConversationService);
+  private recognition = inject(SPEECH_RECOGNITION_PORT);
+  public textInput = '';
+  public isManualTyping = false;
+  public isListeningMic = false;
+  private transcriptSub: any = null;
+
+  public onScreenTouch() {
+    if (this.conversation.state() === 'IDLE' || this.conversation.state() === 'ERROR') {
+      this.conversation.start();
+    }
+  }
+
+  public onUserTyping() {
+    if (this.isListeningMic) this.stopMic();
+    this.isManualTyping = this.textInput.trim().length > 0;
+  }
+
+  public onActionClick() {
+    if (this.isManualTyping) {
+      this.sendText();
+    } else {
+      if (this.isListeningMic) this.stopMic();
+      else this.startMic();
+    }
+  }
+
+  private startMic() {
+    this.isListeningMic = true;
+    this.textInput = '';
+    this.isManualTyping = false;
+    if (this.conversation.state() === 'IDLE' || this.conversation.state() === 'ERROR') {
+      this.conversation.start();
+    }
+    try {
+      this.recognition.start('es-ES');
+      this.transcriptSub = this.recognition.onFinalTranscript.subscribe(text => {
+        this.textInput = text;
+        this.stopMic();
+        this.sendText();
+      });
+    } catch (e) {
+      this.isListeningMic = false;
+    }
+  }
+
+  private stopMic() {
+    this.isListeningMic = false;
+    if (this.transcriptSub) {
+      this.transcriptSub.unsubscribe();
+      this.transcriptSub = null;
+    }
+    try { this.recognition.stop(); } catch (e) {}
+  }
+
+  public sendText() {
+    if (this.isListeningMic) this.stopMic();
+    if (this.textInput.trim()) {
+      this.conversation.handleText(this.textInput.trim());
+      this.textInput = '';
+      this.isManualTyping = false;
+    }
+  }
+}
+```

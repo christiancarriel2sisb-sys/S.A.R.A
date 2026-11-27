@@ -118,8 +118,8 @@ class BiometriaRepository(
                 "Vector biométrico (192-d) extraído exitosamente con MobileFaceNet (Norma L2 = 1.0)"
             )
 
-            // 2. Crear entidad Paciente con un ID único en SQLite
-            val pacientesExistentes = pacienteDao.getAllPacientes().first()
+            // 2. Crear entidad Paciente con un ID único en SQLite (considerando también inactivos para no colisionar)
+            val pacientesExistentes = pacienteDao.getAllPacientesIncluyendoInactivos().first()
             val nuevoId = (pacientesExistentes.maxOfOrNull { it.Id_paciente } ?: 0L) + 1L
 
             val nuevoPaciente = PacienteEntity(

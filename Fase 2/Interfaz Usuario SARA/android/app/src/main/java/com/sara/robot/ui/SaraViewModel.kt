@@ -14,6 +14,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -67,8 +68,19 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
     // Repositorio de Biometría Facial MobileFaceNet y Consentimiento Informado
     val biometriaRepository = com.sara.robot.data.BiometriaRepository(application)
 
+    // Repositorio de Estimulación Cognitiva (5 minijuegos y analítica longitudinal)
+    val cognitiveAnalyticsRepository = com.sara.robot.data.CognitiveAnalyticsRepository(application)
+
     // Motor Jev como Orquestador Central del Sistema (Red Neuronal TF-IDF + Softmax On-Device)
     private val jevOrchestrator = com.sara.robot.navigation.reasoning.JevDecisionEngine()
+
+    // Evento reactivo para abrir el módulo de Estimulación Cognitiva cuando Jev detecta intención de jugar
+    var onOpenCognitiveGamesRequested: ((com.sara.robot.cognitive.CognitiveGameType?) -> Unit)? = null
+
+    enum class BiometricVoiceStep { NONE, WAITING_CONSENT, WAITING_NAME }
+    var biometricVoiceStep: BiometricVoiceStep = BiometricVoiceStep.NONE
+        private set
+    private var pendingBiometricBitmap: android.graphics.Bitmap? = null
 
     private var voiceInputManager: VoiceInputManager? = null
     private var textToSpeechManager: TextToSpeechManager? = null
@@ -109,33 +121,33 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
 
         // Inicializar síntesis de voz nativa con soporte de oraciones encadenadas y ducking de música
         textToSpeechManager = TextToSpeechManager(application) {
-            // Callback: Todas las oraciones han terminado de hablar
-            voiceInputManager?.isSaraSpeaking = false
-            reproductorManager.atenuarParaVoz(false)
+            // Callback: Todas las oraciones han terminado de hablar.
+            // Si estamos esperando confirmación/nombre biométrico por voz, abrir el micrófono para escuchar la respuesta.
+            // En conversación normal, volver a IDLE con el botón listo sin activar el micrófono automáticamente.
+            viewModelScope.launch(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                voiceInputManager?.isSaraSpeaking = false
+                reproductorManager.atenuarParaVoz(false)
 
-            val isMusicActive = reproductorManager.playerState.value.isPlaying ||
-                    reproductorManager.playerState.value.currentVideoId.isNotBlank()
-
-            if (isMusicActive) {
-                // Si la música está activa, Sara se queda en silencio (IDLE) sin escuchar ni pensar
-                voiceInputManager?.stopListening()
-                _uiState.update {
-                    it.copy(
-                        isSpeaking = false,
-                        isListening = false,
-                        isThinking = false,
-                        faceState = "IDLE"
-                    )
+                if (biometricVoiceStep != BiometricVoiceStep.NONE) {
+                    _uiState.update {
+                        it.copy(
+                            isSpeaking = false,
+                            isThinking = false,
+                            faceState = "LISTENING"
+                        )
+                    }
+                    startListening()
+                } else {
+                    voiceInputManager?.stopListening()
+                    _uiState.update {
+                        it.copy(
+                            isSpeaking = false,
+                            isListening = false,
+                            isThinking = false,
+                            faceState = "IDLE"
+                        )
+                    }
                 }
-            } else {
-                _uiState.update {
-                    it.copy(
-                        isSpeaking = false,
-                        isThinking = false,
-                        faceState = "LISTENING"
-                    )
-                }
-                startListening()
             }
         }
 
@@ -173,9 +185,10 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Inicializar datos del chat y observador reactivo de mensajes entrantes
+        // Inicializar datos del chat, juegos cognitivos base y observador reactivo de mensajes entrantes
         viewModelScope.launch {
             chatRepository.seedDefaultDataIfEmpty()
+            cognitiveAnalyticsRepository.asegurarJuegosBase()
             iniciarObservadorMensajesEntrantes()
         }
 
@@ -202,6 +215,8 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
                 processUserMessage(recognizedText)
             },
             onErrorCountExceeded = {
+                biometricVoiceStep = BiometricVoiceStep.NONE
+                pendingBiometricBitmap = null
                 _uiState.update {
                     it.copy(
                         isListening = false,
@@ -231,6 +246,21 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
     fun stopListening() {
         voiceInputManager?.stopListening()
         _uiState.update { it.copy(isListening = false) }
+    }
+
+    fun solicitarConsentimientoBiometrico(faceBitmap: android.graphics.Bitmap?) {
+        if (biometricVoiceStep != BiometricVoiceStep.NONE) return
+        if (_uiState.value.isSpeaking || _uiState.value.isThinking || _uiState.value.isListening) return
+
+        pendingBiometricBitmap = faceBitmap
+        biometricVoiceStep = BiometricVoiceStep.WAITING_CONSENT
+        AppLogger.info("Biometria", "Rostro desconocido detectado en segundo plano. Solicitando autorización por voz...")
+        hablarTextoDirecto("Hola, veo que tu rostro no está registrado. ¿Me autorizas a guardar tu rostro en mi memoria para poder reconocerte?")
+    }
+
+    fun cancelarFlujoBiometricoVoz() {
+        biometricVoiceStep = BiometricVoiceStep.NONE
+        pendingBiometricBitmap = null
     }
 
     /**
@@ -331,6 +361,72 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
             interruptSara()
         }
 
+        // Flujo automático de consentimiento biométrico por voz (rostro desconocido detectado)
+        if (biometricVoiceStep == BiometricVoiceStep.WAITING_CONSENT) {
+            val lower = userText.lowercase()
+            val esAfirmativo = lower.contains("sí") || lower.contains("si") ||
+                    lower.contains("claro") || lower.contains("bueno") ||
+                    lower.contains("acepto") || lower.contains("autorizo") ||
+                    lower.contains("dale") || lower.contains("por supuesto") ||
+                    lower == "ok"
+            val esNegativo = lower.contains("no") || lower.contains("rechazo") ||
+                    lower.contains("nunca") || lower.contains("tampoco")
+
+            when {
+                esAfirmativo && !esNegativo -> {
+                    biometricVoiceStep = BiometricVoiceStep.WAITING_NAME
+                    AppLogger.info("Biometria", "Autorización biométrica otorgada por voz. Solicitando nombre...")
+                    hablarTextoDirecto("Muchas gracias. ¿Cómo te llamas para registrarte?")
+                }
+                esNegativo -> {
+                    biometricVoiceStep = BiometricVoiceStep.NONE
+                    pendingBiometricBitmap = null
+                    AppLogger.warn("Biometria", "Autorización biométrica rechazada por voz.")
+                    hablarTextoDirecto("Comprendo perfectamente, no guardaré ningún dato de tu rostro.")
+                }
+                else -> {
+                    hablarTextoDirecto("Por favor dime sí o no, ¿me autorizas a registrar tu rostro?")
+                }
+            }
+            return
+        }
+
+        if (biometricVoiceStep == BiometricVoiceStep.WAITING_NAME) {
+            val cleaned = userText
+                .replace(Regex("(?i)^(mi nombre es|me llamo|soy|yo soy)\\s+"), "")
+                .trim()
+            val partes = cleaned.split(Regex("\\s+")).filter { it.isNotBlank() }
+            if (partes.isEmpty()) {
+                hablarTextoDirecto("No escuché bien tu nombre. ¿Cómo te llamas?")
+                return
+            }
+            val nombre = partes.first().replaceFirstChar { it.uppercase() }
+            val apellido = if (partes.size > 1) partes.drop(1).joinToString(" ") { p -> p.replaceFirstChar { it.uppercase() } } else ""
+            val bitmap = pendingBiometricBitmap
+            biometricVoiceStep = BiometricVoiceStep.NONE
+            pendingBiometricBitmap = null
+
+            if (bitmap != null) {
+                viewModelScope.launch {
+                    val result = biometriaRepository.registrarNuevoPacienteConBiometria(
+                        nombre = nombre,
+                        apellido = apellido,
+                        faceBitmap = bitmap
+                    )
+                    result.onSuccess {
+                        AppLogger.success("Biometria", "Rostro registrado por voz para '$nombre $apellido'.")
+                        hablarTextoDirecto("¡Mucho gusto, $nombre! Tu rostro ya quedó registrado en mi memoria.")
+                    }.onFailure { err ->
+                        AppLogger.error("Biometria", "Error registrando rostro por voz: ${err.message}")
+                        hablarTextoDirecto("Lo siento $nombre, no pude guardar el registro de tu rostro.")
+                    }
+                }
+            } else {
+                hablarTextoDirecto("No pude capturar tu rostro con claridad. Acércate un poco más e intentemos de nuevo.")
+            }
+            return
+        }
+
         // Comando directo administrativo para vaciar todos los recordatorios (petición de testeo)
         if (isClearRemindersCommand(userText)) {
             val updatedMessages = _uiState.value.messages +
@@ -366,6 +462,21 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 com.sara.robot.navigation.reasoning.JevIntentModule.MOVIMIENTO_ROSTRO -> {
                     ejecutarComandoMovimientoOBusqueda(userText)
+                    return
+                }
+                com.sara.robot.navigation.reasoning.JevIntentModule.ESTIMULACION_COGNITIVA -> {
+                    val lower = userText.lowercase()
+                    val gameTarget = when {
+                        lower.contains("trivia") -> com.sara.robot.cognitive.CognitiveGameType.TRIVIA_EPOCA
+                        lower.contains("quien soy") || lower.contains("quién soy") -> com.sara.robot.cognitive.CognitiveGameType.QUIEN_SOY
+                        lower.contains("verdadero") || lower.contains("falso") -> com.sara.robot.cognitive.CognitiveGameType.VERDADERO_O_FALSO
+                        lower.contains("cancion") || lower.contains("canción") -> com.sara.robot.cognitive.CognitiveGameType.COMPLETAR_CANCION
+                        lower.contains("primero") -> com.sara.robot.cognitive.CognitiveGameType.QUE_PASO_PRIMERO
+                        else -> null
+                    }
+                    AppLogger.success("Estimulacion", "Jev activó Estimulación Cognitiva (juego=${gameTarget?.title ?: "Menú"})")
+                    hablarTextoDirecto("¡Claro que sí! Vamos a ejercitar la mente con los juegos de estimulación cognitiva.")
+                    onOpenCognitiveGamesRequested?.invoke(gameTarget)
                     return
                 }
                 com.sara.robot.navigation.reasoning.JevIntentModule.CONVERSACION_LIBRE -> {
@@ -583,9 +694,9 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
                     _uiState.update { it.copy(messages = it.messages + ChatMessage(role = "model", text = aviso)) }
                     textToSpeechManager?.speak(aviso)
                 }
-                "detener" -> {
+                "detener", "quitar", "apagar" -> {
                     reproductorManager.detener()
-                    val aviso = "Música detenida."
+                    val aviso = "Música quitada."
                     _uiState.update { it.copy(messages = it.messages + ChatMessage(role = "model", text = aviso)) }
                     textToSpeechManager?.speak(aviso)
                 }
@@ -597,13 +708,24 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
         val t = text.lowercase().trim()
         return t.startsWith("pon ") || t.startsWith("reproduce") || t.startsWith("toca ") ||
                 t.contains("música") || t.contains("musica") || t.contains("canción") || t.contains("cancion") ||
-                t.contains("pausa") || t.contains("detén") || t.contains("deten") || t.contains("para la música")
+                t.contains("pausa") || t.contains("detén") || t.contains("deten") || t.contains("para la música") ||
+                t.contains("quita") || t.contains("quítala") || t.contains("quitala") ||
+                t.contains("apaga la") || t.contains("saca la") || t.contains("silencia")
     }
 
     fun parseMusicIntent(text: String): Pair<String, String> {
         val t = text.lowercase().trim()
         if (t.contains("pausa")) return "pausar" to ""
-        if (t.contains("detén") || t.contains("deten") || t.contains("para la música") || t.contains("para la musica") || t.contains("stop")) return "detener" to ""
+        if (
+            t.contains("quita") || t.contains("quítala") || t.contains("quitala") ||
+            t.contains("saca la música") || t.contains("saca la musica") || t.contains("sacar la música") || t.contains("sacar la musica") ||
+            t.contains("apaga la música") || t.contains("apaga la musica") || t.contains("apagar la música") || t.contains("apagar la musica") ||
+            t.contains("cierra la música") || t.contains("cierra la musica") || t.contains("corta la música") || t.contains("corta la musica") ||
+            t.contains("cancela la música") || t.contains("cancela la musica") || t.contains("silencia") ||
+            t.contains("ya no quiero música") || t.contains("ya no quiero musica") ||
+            t.contains("detén") || t.contains("deten") || t.contains("detener") ||
+            t.contains("para la música") || t.contains("para la musica") || t.contains("stop")
+        ) return "detener" to ""
         if (t.contains("reanuda") || t.contains("continua") || t.contains("sigue")) return "reanudar" to ""
 
         var query = t
@@ -735,26 +857,50 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        val parsed = parseChatIntent(userText)
-        if (parsed == null) {
-            hablarTextoDirecto("¿A quién deseas enviarle el mensaje y qué te gustaría decirle?")
-            return
-        }
-
-        val (destinatario, mensaje) = parsed
-        AppLogger.info("SaraViewModel", "Comando de chat orquestado por Jev (0 tokens): destinatario='$destinatario', mensaje='$mensaje'")
+        AppLogger.info("ChatRepo", "Jev activó el Módulo de Chat. Consultando a Gemini para extraer JSON {destinatario, mensaje}...")
+        _uiState.update { it.copy(isThinking = true, faceState = "THINKING") }
 
         viewModelScope.launch {
-            val result = chatRepository.enviarMensajeDesdePaciente(destinatario, mensaje)
+            // 1. Obtener lista de nombres de contactos activos para ayudar a Gemini a identificar al destinatario
+            val contactosActivos = chatRepository.getContactos().firstOrNull() ?: emptyList()
+            val nombresDisponibles = contactosActivos.map { it.nombre }
+
+            // 2. Llamar a Gemini con el prompt JSON de 2 elementos: {"destinatario": "...", "mensaje": "..."}
+            val geminiJsonPair = geminiRepository.extraerDestinatarioYMensajeChat(userText, nombresDisponibles)
+
+            // 3. Fallback local por si no hay conexión a internet o falla Gemini
+            val extracted = if (geminiJsonPair != null && (geminiJsonPair.first.isNotBlank() || geminiJsonPair.second.isNotBlank())) {
+                geminiJsonPair
+            } else {
+                parseChatIntent(userText)
+            }
+
+            if (extracted == null || extracted.first.isBlank()) {
+                hablarTextoDirecto("¿A quién deseas enviarle el mensaje y qué te gustaría decirle?")
+                return@launch
+            }
+
+            val (destinatario, mensaje) = extracted
+            if (mensaje.isBlank()) {
+                hablarTextoDirecto("¿Qué mensaje te gustaría que le envíe a $destinatario?")
+                return@launch
+            }
+
+            // 4. Buscar al destinatario en la base de datos y enviar el mensaje al chat
+            val contactoEncontrado = chatRepository.buscarContactoPorNombre(destinatario)
+            if (contactoEncontrado == null) {
+                AppLogger.warn("ChatRepo", "Destinatario '$destinatario' no encontrado en contactos activos de SQLite")
+                hablarTextoDirecto("No encontré a $destinatario en tus contactos familiares. Puedes agregarlo en la vista de administrador.")
+                return@launch
+            }
+
+            val result = chatRepository.enviarMensajeDesdePaciente(contactoEncontrado.nombre, mensaje)
             result.onSuccess {
-                val respuesta = "Listo, le dejé tu mensaje a $destinatario: \"$mensaje\""
+                val respuesta = "Listo, le envié tu mensaje a ${contactoEncontrado.nombre}: \"$mensaje\""
                 hablarTextoDirecto(respuesta)
             }.onFailure { err ->
-                val avisoError = when (err) {
-                    is NoSuchElementException -> "No encontré a $destinatario en tus contactos familiares. Puedes agregarlo en la vista de administrador."
-                    else -> "No pude enviar el mensaje a $destinatario: ${err.message}"
-                }
-                hablarTextoDirecto(avisoError)
+                AppLogger.error("ChatRepo", "Fallo al enviar mensaje a '${contactoEncontrado.nombre}': ${err.message}")
+                hablarTextoDirecto("No pude enviar el mensaje a ${contactoEncontrado.nombre}: ${err.message}")
             }
         }
     }

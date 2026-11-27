@@ -61,6 +61,11 @@ enum class SaraModule(val displayName: String, val shortCode: String, val descri
         shortCode = "RED_JEV",
         description = "Clasificador neuronal on-device con diccionario TF-IDF y Softmax"
     ),
+    ESTIMULACION_COGNITIVA(
+        displayName = "Módulo de Estimulación Cognitiva",
+        shortCode = "ESTIMULACION",
+        description = "5 minijuegos clínicos, medición de latencia y detección de deterioro (15%)"
+    ),
     SISTEMA_BD(
         displayName = "Módulo de Sistema y Base de Datos",
         shortCode = "SISTEMA_BD",
@@ -252,6 +257,8 @@ object AppLogger {
 
             t.contains("jev") || t.contains("neural") || t.contains("intent") ||
                     t.contains("orchestrator") -> SaraModule.ORQUESTADOR_JEV
+
+            t.contains("estimulac") || t.contains("cognitiv") || t.contains("juego") -> SaraModule.ESTIMULACION_COGNITIVA
 
             else -> SaraModule.SISTEMA_BD
         }

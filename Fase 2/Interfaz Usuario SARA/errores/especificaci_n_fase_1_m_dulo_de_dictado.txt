@@ -1,0 +1,90 @@
+================================================================================
+ PROYECTO SARA - MÓDULO DE DICTADO (FASE 1)
+ Documento de especificación de código
+================================================================================
+
+--------------------------------------------------------------------------------
+ 0. INSTRUCCIONES GENERALES
+--------------------------------------------------------------------------------
+Eres un agente de IA encargado de construir exclusivamente el código fuente de la 
+Fase 1 (Módulo de Dictado). Los testeos los realiza el usuario de manera 
+independiente, por lo que debes omitir cualquier caso de prueba automatizado, 
+script de test, informe de pruebas o sección de verificación en este documento. 
+Tu objetivo es entregar los archivos funcionales, limpios y modulares que cumplan 
+estrictamente con la creación del código especificado.
+
+
+--------------------------------------------------------------------------------
+ 1. OBJETIVO DE LA FASE 1
+--------------------------------------------------------------------------------
+Crear una pantalla donde el usuario pueda:
+1. Listar y seleccionar los dispositivos de audio de entrada (micrófonos).
+2. Visualizar un vúmetro en tiempo real que refleje el nivel RMS del micrófono elegido.
+3. Iniciar un dictado por voz y ver en pantalla, en tiempo real y de forma fluida, 
+   el texto transcrito (separando el texto parcial/interim del texto confirmado/final).
+
+
+--------------------------------------------------------------------------------
+ 2. ESTRUCTURA DE ARCHIVOS A CREAR
+--------------------------------------------------------------------------------
+ sara/
+ |-- PROGRESO.md                  (Estado inicial: Fase 1 EN CURSO)
+ |-- README.md                    (Instrucciones básicas de arranque)
+ |-- .env.example                 (Plantilla de entorno)
+ |-- .gitignore
+ |-- docs/
+ |   |-- DECISIONES.md            (Registro de decisiones técnicas)
+ |-- server/
+ |   |-- index.js                 (Servidor Express estáticos + /api/health)
+ |-- web/                         (Proyecto Angular Standalone)
+ |   |-- src/app/
+ |   |   |-- core/
+ |   |   |   |-- log/             (LogService, mask-secrets, LogPanel, PipelineBar)
+ |   |   |-- dictation/           (Componentes, servicios y adaptadores de la fase 1)
+ |   |   |-- app.component.ts     (Contenedor principal con ruta /dictado)
+ |-- package.json                 (Scripts globales y dependencias)
+
+
+--------------------------------------------------------------------------------
+ 3. ESPECIFICACIÓN DEL CÓDIGO
+--------------------------------------------------------------------------------
+
+3.1 Sistema Transversal de Logs y Progreso (`core/log/`)
+- `mask-secrets.ts`: Función encargada de enmascarar llaves de API o secretos 
+  que coincidan con patrones de claves (ej. tokens de Gemini) antes de ser impresos 
+  o guardados en los logs.
+- `LogService`: Servicio singleton para registrar eventos (debug, info, warn, error) 
+  con su timestamp, módulo y código asociado. Mantiene un buffer circular y actualiza 
+  los pasos de la barra de progreso (`PipelineBar`).
+- `LogPanelComponent`: Interfaz visual plegable para depuración que muestra el listado 
+  de logs con filtros por nivel y módulo, botones para limpiar y descargar.
+- `PipelineBarComponent`: Barra visual de pasos numerados que indica el estado del 
+  proceso en tiempo real (Pendiente, Activo, OK, Error).
+
+3.2 Servicios de Audio y Dictado (`dictation/`)
+- `AudioDevicesService`:
+  * Gestiona los permisos del micrófono (`navigator.mediaDevices.getUserMedia`).
+  * Enumera los dispositivos disponibles (`enumerateDevices`) filtrando por `audioinput`.
+  * Maneja la persistencia del ID seleccionado en `localStorage` y aplica el dispositivo 
+    predeterminado si el guardado ya no existe.
+- `LevelMeterService`:
+  * Crea un `AudioContext` y un `AnalyserNode` a partir del stream del micrófono activo.
+  * Calcula el nivel RMS a ~30 fps usando `requestAnimationFrame` (fuera de la zona de Angular) 
+    para alimentar el vúmetro visual.
+- `DictationService` & WebSpeechRecognitionAdapter:
+  * Implementa la API de reconocimiento de voz del navegador (`SpeechRecognition` o `webkitSpeechRecognition`).
+  * Configura resultados continuos e intermedios.
+  * Gestiona el fallback a micrófono predeterminado en caso de que el navegador no acepte 
+    el `MediaStreamTrack` específico.
+  * Implementa un mecanismo de auto-reinicio seguro ante cierres automáticos del navegador.
+- `transcript-assembler.ts`: Utilidad pura para gestionar la concatenación limpia del 
+  texto parcial (interim) y el texto definitivo (final).
+
+3.3 Interfaz de Usuario de la Fase 1 (`/dictado`)
+- Selector desplegable de dispositivos de audio y botón de actualización.
+- Vúmetro horizontal dinámico con indicador numérico de nivel.
+- Selector de idioma (es-ES, es-CL, es-MX, es-AR, es-419, en-US).
+- Botón principal de control ("Iniciar dictado" / "Detener dictado").
+- Área de texto de solo lectura (`<div>`) para visualizar el dictado en tiempo real.
+- Botones auxiliares para limpiar la transcripción y copiar texto al portapapeles.
+- Panel de logs y barra de progreso integrados en la vista.

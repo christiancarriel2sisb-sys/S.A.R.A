@@ -311,9 +311,10 @@ fun MusicScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
-                            // Botón Stop
+                            // Botón Stop / Quitar música
                             IconButton(
                                 onClick = { reproductorManager.detener() },
+                                enabled = playerState.currentTitle.isNotBlank() || playerState.isPlaying || playerState.isBuffering,
                                 modifier = Modifier
                                     .size(42.dp)
                                     .clip(CircleShape)
@@ -321,8 +322,8 @@ fun MusicScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Stop,
-                                    contentDescription = "Detener",
-                                    tint = Color(0xFFFF4757),
+                                    contentDescription = "Quitar música",
+                                    tint = if (playerState.currentTitle.isNotBlank() || playerState.isPlaying) Color(0xFFFF4757) else Color(0x66FF4757),
                                     modifier = Modifier.size(22.dp)
                                 )
                             }

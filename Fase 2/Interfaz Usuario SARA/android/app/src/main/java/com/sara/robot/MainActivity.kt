@@ -27,8 +27,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import com.sara.robot.cognitive.CognitiveGameType
 import com.sara.robot.core.AppLogger
 import com.sara.robot.ui.AdminDashboardScreen
+import com.sara.robot.ui.CognitiveGameScreen
 import com.sara.robot.ui.FamilyChatScreen
 import com.sara.robot.ui.JevNeuralStudioScreen
 import com.sara.robot.ui.MusicScreen
@@ -52,7 +54,8 @@ enum class AppScreen {
     ROBOT_FACE,        // Rostro animado y conversación por voz
     REMINDERS,         // Recordatorios clínicos con AlarmManager y Buffer en RAM
     MUSIC,             // Control de música por voz (YouTube API + Media3 ExoPlayer)
-    JEV_NEURAL_STUDIO  // Laboratorio de pruebas y entrenamiento de la Red Neuronal de Intenciones Jev
+    JEV_NEURAL_STUDIO, // Laboratorio de pruebas y entrenamiento de la Red Neuronal de Intenciones Jev
+    COGNITIVE_GAMES    // Módulo de Estimulación Cognitiva (5 minijuegos + análisis longitudinal)
 }
 
 class MainActivity : ComponentActivity() {
@@ -125,12 +128,33 @@ class MainActivity : ComponentActivity() {
                     Surface(modifier = Modifier.fillMaxSize()) {
                     var currentRole by remember { mutableStateOf<UserRole?>(null) }
                     var developerScreen by remember { mutableStateOf(AppScreen.ROBOT_FACE) }
+                    var patientCognitiveGameTarget by remember { mutableStateOf<CognitiveGameType?>(null) }
+                    var showPatientCognitiveGames by remember { mutableStateOf(false) }
 
-                    // Control de modo paciente y ciclo de escucha
-                    LaunchedEffect(currentRole) {
+                    // Conectar evento de la Red Neuronal Jev para abrir los juegos de estimulación cognitiva por voz
+                    DisposableEffect(Unit) {
+                        viewModel.onOpenCognitiveGamesRequested = { gameTarget ->
+                            if (currentRole == UserRole.DESARROLLADOR) {
+                                patientCognitiveGameTarget = gameTarget
+                                developerScreen = AppScreen.COGNITIVE_GAMES
+                            } else if (currentRole == UserRole.PACIENTE) {
+                                patientCognitiveGameTarget = gameTarget
+                                showPatientCognitiveGames = true
+                            }
+                        }
+                        onDispose {
+                            viewModel.onOpenCognitiveGamesRequested = null
+                        }
+                    }
+
+                    // Control de modo paciente y ciclo de escucha: solo permitir escucha activa en la vista de conversación de Sara
+                    LaunchedEffect(currentRole, developerScreen, showPatientCognitiveGames) {
                         val isPatient = (currentRole == UserRole.PACIENTE)
                         viewModel.isPatientModeActive = isPatient
-                        if (!isPatient) {
+                        val isInSaraConversationView =
+                            (currentRole == UserRole.PACIENTE && !showPatientCognitiveGames) ||
+                            (currentRole == UserRole.DESARROLLADOR && developerScreen == AppScreen.ROBOT_FACE)
+                        if (!isInSaraConversationView) {
                             viewModel.stopListening()
                         }
                     }
@@ -158,17 +182,29 @@ class MainActivity : ComponentActivity() {
 
                             when (currentRole!!) {
                                 UserRole.PACIENTE -> {
-                                    // 1. USUARIO: Solo rostro y voz de Sara, sin menús técnicos.
-                                    SaraScreen(
-                                        viewModel = viewModel,
-                                        onSwitchToVision = null,
-                                        onSwitchToNavigation = null,
-                                        onSwitchToReminders = null,
-                                        onSwitchToMusic = null,
-                                        onSwitchToChat = null,
-                                        onSwitchToJevStudio = null,
-                                        onExitToRoleSelection = null
-                                    )
+                                    // 1. USUARIO: Solo rostro y voz de Sara (y juegos cognitivos cuando Jev detecta intención de jugar)
+                                    if (showPatientCognitiveGames) {
+                                        CognitiveGameScreen(
+                                            initialGameType = patientCognitiveGameTarget,
+                                            isDeveloperMode = false,
+                                            onBackToHome = {
+                                                showPatientCognitiveGames = false
+                                                patientCognitiveGameTarget = null
+                                            }
+                                        )
+                                    } else {
+                                        SaraScreen(
+                                            viewModel = viewModel,
+                                            onSwitchToVision = null,
+                                            onSwitchToNavigation = null,
+                                            onSwitchToReminders = null,
+                                            onSwitchToMusic = null,
+                                            onSwitchToChat = null,
+                                            onSwitchToJevStudio = null,
+                                            onSwitchToCognitiveGames = null,
+                                            onExitToRoleSelection = null
+                                        )
+                                    }
                                 }
 
                                 UserRole.ADMINISTRADOR -> {
@@ -199,6 +235,10 @@ class MainActivity : ComponentActivity() {
                                                 onSwitchToMusic = { developerScreen = AppScreen.MUSIC },
                                                 onSwitchToChat = null,
                                                 onSwitchToJevStudio = { developerScreen = AppScreen.JEV_NEURAL_STUDIO },
+                                                onSwitchToCognitiveGames = {
+                                                    patientCognitiveGameTarget = null
+                                                    developerScreen = AppScreen.COGNITIVE_GAMES
+                                                },
                                                 onExitToRoleSelection = { currentRole = null }
                                             )
                                         }
@@ -239,6 +279,16 @@ class MainActivity : ComponentActivity() {
                                                 onExecuteInSaraOrchestrator = { phrase ->
                                                     developerScreen = AppScreen.ROBOT_FACE
                                                     viewModel.processUserMessage(phrase)
+                                                }
+                                            )
+                                        }
+                                        AppScreen.COGNITIVE_GAMES -> {
+                                            CognitiveGameScreen(
+                                                initialGameType = patientCognitiveGameTarget,
+                                                isDeveloperMode = true,
+                                                onBackToHome = {
+                                                    patientCognitiveGameTarget = null
+                                                    developerScreen = AppScreen.ROBOT_FACE
                                                 }
                                             )
                                         }

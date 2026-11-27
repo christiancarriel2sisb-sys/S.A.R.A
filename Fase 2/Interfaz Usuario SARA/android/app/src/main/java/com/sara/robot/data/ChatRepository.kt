@@ -8,7 +8,7 @@ import com.sara.robot.data.local.entity.ContactoEmergenciaEntity
 import com.sara.robot.data.local.entity.PacienteEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /**
@@ -37,8 +37,8 @@ class ChatRepository(context: Context) {
             return@withContext Result.failure(IllegalArgumentException("El mensaje no puede estar vacío"))
         }
 
-        // Buscar contacto por coincidencia de nombre (ej. "Claudia")
-        val contacto = contactoDao.findContactoByName(cleanName)
+        // Buscar contacto por coincidencia flexible (nombre o nombre completo)
+        val contacto = buscarContactoPorNombre(cleanName)
             ?: return@withContext Result.failure(NoSuchElementException("No se encontró a '$cleanName' en los contactos familiares"))
 
         val nuevoMensaje = ChatEntity(
@@ -108,7 +108,17 @@ class ChatRepository(context: Context) {
     }
 
     suspend fun buscarContactoPorNombre(nombre: String): ContactoEmergenciaEntity? = withContext(Dispatchers.IO) {
-        contactoDao.findContactoByName(nombre)
+        val q = nombre.trim().lowercase()
+        if (q.isBlank()) return@withContext null
+
+        contactoDao.findContactoByName(q)?.let { return@withContext it }
+
+        val todos = contactoDao.getAllContactos().first()
+        return@withContext todos.firstOrNull { c ->
+            val nom = c.nombre.lowercase()
+            val full = "${c.nombre} ${c.apellido}".lowercase()
+            q.contains(nom) || nom.contains(q) || full.contains(q) || q.contains(full)
+        }
     }
 
     suspend fun getContactoById(id: Long): ContactoEmergenciaEntity? = withContext(Dispatchers.IO) {

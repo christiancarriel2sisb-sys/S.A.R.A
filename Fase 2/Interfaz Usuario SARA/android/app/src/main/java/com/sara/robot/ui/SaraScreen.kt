@@ -41,10 +41,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import com.sara.robot.core.AppLogger
-import com.sara.robot.ui.face.FaceBoundingBoxOverlay
 import com.sara.robot.ui.face.FaceComponent
-import com.sara.robot.vision.FaceAnalyzer
-import com.sara.robot.vision.FaceTrackingData
+import com.sara.robot.vision.UnifiedVisionAnalyzer
+import com.sara.robot.vision.UnifiedVisionResult
+import kotlinx.coroutines.delay
 import java.util.concurrent.Executors
 
 @Composable
@@ -57,6 +57,7 @@ fun SaraScreen(
     onSwitchToMusic: (() -> Unit)? = null,
     onSwitchToChat: (() -> Unit)? = null,
     onSwitchToJevStudio: (() -> Unit)? = null,
+    onSwitchToCognitiveGames: (() -> Unit)? = null,
     onExitToRoleSelection: (() -> Unit)? = null
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -90,15 +91,54 @@ fun SaraScreen(
         }
     }
 
-    var trackingData by remember {
-        mutableStateOf(
-            FaceTrackingData(
-                faceDetected = false,
-                angleOffsetDegrees = 0f,
-                boundingBoxWidth = 0,
-                boundingBoxHeight = 0
-            )
+    val registeredProfiles by viewModel.biometriaRepository.observePerfilesRegistrados().collectAsState(initial = emptyList())
+    var visionResult by remember { mutableStateOf(UnifiedVisionResult()) }
+    val promptedTrackingIds = remember { mutableStateListOf<Int>() }
+
+    val analyzer = remember {
+        UnifiedVisionAnalyzer(
+            mobileFaceNetHelper = viewModel.biometriaRepository.mobileFaceNetHelper,
+            isFrontCamera = true,
+            onFrameProcessed = { res ->
+                visionResult = res
+            }
         )
+    }
+
+    LaunchedEffect(registeredProfiles) {
+        analyzer.updateRegisteredProfiles(registeredProfiles)
+    }
+
+    // Detección automática en segundo plano (sin cuadro azul):
+    // Si aparece un rostro desconocido estable por 1.2s, Sara pide permiso por voz para registrarlo.
+    // IMPORTANTE: Se usa el trackingId (Int?) como key y no la lista completa, porque la lista cambia
+    // a 15 FPS y cancelaría el delay(1200) en cada frame.
+    val latestVisionResult by rememberUpdatedState(visionResult)
+    val latestUiState by rememberUpdatedState(state)
+    val firstUnknownTrackId = visionResult.unregisteredFaces.firstOrNull { it.trackingId !in promptedTrackingIds }?.trackingId
+
+    LaunchedEffect(firstUnknownTrackId, state.isSpeaking, state.isThinking, state.isListening) {
+        if (firstUnknownTrackId == null) return@LaunchedEffect
+        if (latestUiState.isSpeaking || latestUiState.isThinking || latestUiState.isListening) return@LaunchedEffect
+        if (viewModel.biometricVoiceStep != SaraViewModel.BiometricVoiceStep.NONE) return@LaunchedEffect
+
+        delay(1200)
+        val stillThere = latestVisionResult.unregisteredFaces.firstOrNull { it.trackingId == firstUnknownTrackId }
+            ?: latestVisionResult.unregisteredFaces.firstOrNull { it.trackingId !in promptedTrackingIds }
+        if (stillThere != null &&
+            !latestUiState.isSpeaking && !latestUiState.isThinking && !latestUiState.isListening &&
+            viewModel.biometricVoiceStep == SaraViewModel.BiometricVoiceStep.NONE
+        ) {
+            promptedTrackingIds.add(stillThere.trackingId)
+            viewModel.solicitarConsentimientoBiometrico(stillThere.faceCropBitmap)
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            viewModel.stopListening()
+            viewModel.cancelarFlujoBiometricoVoz()
+        }
     }
 
     Box(
@@ -149,9 +189,7 @@ fun SaraScreen(
                             .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
                             .build()
                             .also {
-                                it.setAnalyzer(cameraExecutor, FaceAnalyzer(isFrontCamera = true) { data ->
-                                    trackingData = data
-                                })
+                                it.setAnalyzer(cameraExecutor, analyzer)
                             }
 
                         try {
@@ -164,6 +202,7 @@ fun SaraScreen(
                             }
 
                             val selector = if (hasFront) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+                            analyzer.isFrontCamera = hasFront
                             cameraProvider.unbindAll()
                             cameraProvider.bindToLifecycle(
                                 lifecycleOwner,
@@ -187,11 +226,6 @@ fun SaraScreen(
 
         FaceComponent(
             state = state.faceState,
-            modifier = Modifier.fillMaxSize()
-        )
-
-        FaceBoundingBoxOverlay(
-            trackingData = trackingData,
             modifier = Modifier.fillMaxSize()
         )
 
@@ -230,6 +264,23 @@ fun SaraScreen(
                         imageVector = Icons.Default.Psychology,
                         contentDescription = "Abrir Laboratorio Red Neuronal Jev",
                         tint = Color(0xFFFFA502),
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+
+            if (onSwitchToCognitiveGames != null) {
+                IconButton(
+                    onClick = onSwitchToCognitiveGames,
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x990D0D1A))
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SportsEsports,
+                        contentDescription = "Abrir Estimulación Cognitiva",
+                        tint = Color(0xFF00FFCC),
                         modifier = Modifier.size(22.dp)
                     )
                 }

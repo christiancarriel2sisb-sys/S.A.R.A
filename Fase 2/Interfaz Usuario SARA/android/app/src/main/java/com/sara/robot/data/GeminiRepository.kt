@@ -177,6 +177,93 @@ class GeminiRepository(private var apiKey: String = "") {
         return@withContext executePrompt(userMessage, history)
     }
 
+    /**
+     * Extractor estructurado JSON para el Módulo de Chat (Orquestado por Jev).
+     * Envía un prompt estricto a Gemini solicitando una respuesta JSON con dos elementos:
+     * { "destinatario": "...", "mensaje": "..." }
+     */
+    suspend fun extraerDestinatarioYMensajeChat(
+        userText: String,
+        contactosDisponibles: List<String> = emptyList()
+    ): Pair<String, String>? = withContext(Dispatchers.IO) {
+        val cleanKey = sanitizeApiKey(apiKey)
+        if (cleanKey.isBlank()) {
+            AppLogger.warn("Gemini", "No hay API Key para extraer JSON de chat con Gemini")
+            return@withContext null
+        }
+
+        val contactosHint = if (contactosDisponibles.isNotEmpty()) {
+            "Contactos registrados disponibles: ${contactosDisponibles.joinToString(", ")}. Si el nombre mencionado coincide o se parece a uno de la lista, usa ese nombre exacto."
+        } else {
+            ""
+        }
+
+        val promptExtractor = """
+            Eres un extractor de datos para el módulo de mensajería del robot SARA.
+            Analiza la siguiente frase del usuario y extrae únicamente DOS elementos en formato JSON estricto:
+            1. "destinatario": el nombre de la persona o familiar a quien va dirigido el mensaje (solo el nombre, sin preposiciones como "a"). Si no se menciona, deja "".
+            2. "mensaje": el contenido limpio del mensaje que se debe enviar. Si no se especifica mensaje, deja "".
+
+            $contactosHint
+
+            Responde ÚNICAMENTE con un objeto JSON válido con esta estructura exacta, sin texto adicional ni markdown:
+            {"destinatario": "...", "mensaje": "..."}
+
+            Frase del usuario: "$userText"
+        """.trimIndent()
+
+        val payload = JSONObject().apply {
+            put("contents", JSONArray().put(JSONObject().apply {
+                put("role", "user")
+                put("parts", JSONArray().put(JSONObject().put("text", promptExtractor)))
+            }))
+            put("generationConfig", JSONObject().apply {
+                put("responseMimeType", "application/json")
+                put("temperature", 0.1)
+            })
+        }
+
+        val url = "$BASE_ENDPOINT/$DEFAULT_MODEL:generateContent"
+        val request = buildAuthenticatedRequest(url, payload)
+
+        return@withContext try {
+            AppLogger.info("Gemini", "Solicitando extracción JSON {destinatario, mensaje} para chat...")
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    val errBody = response.body?.string() ?: ""
+                    AppLogger.error("Gemini", "Error HTTP ${response.code} extrayendo JSON de chat: $errBody")
+                    return@withContext null
+                }
+
+                val body = response.body?.string() ?: return@withContext null
+                val json = JSONObject(body)
+                val rawText = json.getJSONArray("candidates")
+                    .getJSONObject(0)
+                    .getJSONObject("content")
+                    .getJSONArray("parts")
+                    .getJSONObject(0)
+                    .optString("text", "")
+                    .trim()
+
+                val cleanJsonText = rawText
+                    .removePrefix("```json")
+                    .removePrefix("```")
+                    .removeSuffix("```")
+                    .trim()
+
+                val parsedJson = JSONObject(cleanJsonText)
+                val destinatario = parsedJson.optString("destinatario", "").trim()
+                val mensaje = parsedJson.optString("mensaje", "").trim()
+
+                AppLogger.success("Gemini", "JSON de chat recibido: {\"destinatario\": \"$destinatario\", \"mensaje\": \"$mensaje\"}")
+                Pair(destinatario, mensaje)
+            }
+        } catch (e: Exception) {
+            AppLogger.error("Gemini", "Error parseando JSON de chat desde Gemini: ${e.message}")
+            null
+        }
+    }
+
     private fun buildPayload(message: String, history: List<Pair<String, String>>): JSONObject {
         val contentsArray = JSONArray()
 
