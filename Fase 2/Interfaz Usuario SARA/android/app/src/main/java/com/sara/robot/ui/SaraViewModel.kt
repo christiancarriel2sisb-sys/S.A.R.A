@@ -11,6 +11,8 @@ import com.sara.robot.data.SecurePreferences
 import com.sara.robot.voice.TextToSpeechManager
 import com.sara.robot.voice.VoiceInputManager
 import kotlinx.coroutines.Job
+//importar delay para los temporizadores de freno automatico
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -77,6 +79,8 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
     // Control de streaming y cancelación reactiva (Fase 1: Job Cancelable)
     private var streamJob: Job? = null
 
+    //job cancelable para controlar la duración de los movimientos por voz
+    private var movementJob: Job? = null
     // Acumulador de fragmentos para oraciones (Fase 2: Sentence Chunking)
     private val sentenceBuffer = StringBuilder()
 
@@ -332,6 +336,15 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
                     ChatMessage(role = "user", text = userText)
             _uiState.update { it.copy(messages = updatedMessages) }
             ejecutarLimpiarRecordatorios()
+            return
+        }
+        //detección directa de llamado por voz ("Sara", "Sara ven", "ven aquí", "acércate", "avanza", "detente")
+        //antes de pasar a Jev/Gemini para garantizar que el robot avance siempre al llamarlo (0 tokens)
+        if (esLlamadoParaAvanzar(userText)) {
+            val updatedMessages = _uiState.value.messages +
+                    ChatMessage(role = "user", text = userText)
+            _uiState.update { it.copy(messages = updatedMessages) }
+            ejecutarComandoMovimientoOBusqueda(userText)
             return
         }
 
@@ -842,6 +855,27 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    //reconocimiento directo de llamados por voz y movimiento con freno automático temporizado >>>
+    private fun esLlamadoParaAvanzar(text: String): Boolean {
+        val t = text.lowercase().trim()
+            .replace("á", "a").replace("é", "e").replace("í", "i")
+            .replace("ó", "o").replace("ú", "u")
+            .replace(Regex("[^a-z0-9\\s]"), "")
+            .replace(Regex("\\s+"), " ")
+        return t == "sara" ||
+                t == "hola sara" ||
+                t == "oye sara" ||
+                t.contains("sara ven") ||
+                t.contains("ven sara") ||
+                t.contains("ven aqui") ||
+                t.contains("ven aca") ||
+                t.contains("ven para aca") ||
+                t.contains("acercate") ||
+                t.contains("avanza") ||
+                t.contains("detente") ||
+                t.contains("frena")
+    }
+
     /**
      * Ejecuta comandos de movimiento físico y búsqueda facial orquestados por la Red Neuronal Jev (0 Tokens).
      */
@@ -849,28 +883,46 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
         val lower = userText.lowercase().trim()
         AppLogger.info("JevOrchestrator", "Ejecutando acción de Movimiento/Búsqueda Facial (0 tokens): \"$userText\"")
 
+        movementJob?.cancel()
+
         when {
-            lower.contains("deten") || lower.contains("detén") || lower.contains("frena") || lower.contains("para") && !lower.contains("para aca") && !lower.contains("para acá") -> {
+            lower.contains("deten") || lower.contains("detén") || lower.contains("frena") || 
+               (lower.contains("para") && !lower.contains("para aca") && !lower.contains("para acá")) -> {
                 enviarComando("6")
                 hablarTextoDirecto("Motores detenidos.")
             }
             lower.contains("izquierda") -> {
-                enviarComando("2")
                 hablarTextoDirecto("Girando hacia la izquierda.")
+                movementJob = viewModelScope.launch {
+                    enviarComando("2")
+                    delay(500)
+                    enviarComando("6")
+                }
             }
             lower.contains("derecha") -> {
+            hablarTextoDirecto("Girando hacia la derecha.")
+            movementJob = viewModelScope.launch {
                 enviarComando("3")
-                hablarTextoDirecto("Girando hacia la derecha.")
-            }
+                delay(500)
+                enviarComando("6")
+                }
+            }            
             lower.contains("busca") || lower.contains("encuentra") || lower.contains("donde esta") || lower.contains("dónde está") -> {
-                // Iniciar rotación de búsqueda 360° en chasis y verificar identidad en base biométrica
-                enviarComando("2")
-                hablarTextoDirecto("Activando reconocimiento facial MobileFaceNet y giro de búsqueda para localizar a la persona.")
+                hablarTextoDirecto("Buscando a la persona.")
+                movementJob = viewModelScope.launch {
+                    enviarComando("2")
+                    delay(600)
+                    enviarComando("6")
+                }
             }
             else -> {
                 // Avanzar / acercarse ("ven para acá", "acércate", "camina")
-                enviarComando("1")
                 hablarTextoDirecto("Enseguida, me estoy acercando hacia ti.")
+                movementJob = viewModelScope.launch {
+                enviarComando("1")
+                delay(3500)
+                enviarComando("6")
+                }
             }
         }
     }
