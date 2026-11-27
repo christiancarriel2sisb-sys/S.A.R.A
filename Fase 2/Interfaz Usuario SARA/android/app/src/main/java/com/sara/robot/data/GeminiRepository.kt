@@ -19,30 +19,72 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.util.concurrent.TimeUnit
 
+/**
+ * Cliente de Comunicación con Google GenAI SDK / Gemini Developer API (v1beta).
+ * Actualizado para soportar tanto las nuevas Authorization Keys de Google AI Studio
+ * con prefijo "AQ." (ej. AQ.Ab8RN6...) como claves estándar mediante autenticación
+ * por cabecera oficial `x-goog-api-key`.
+ */
 class GeminiRepository(private var apiKey: String = "") {
+
+    companion object {
+        const val DEFAULT_MODEL = "gemini-2.5-flash"
+        private const val BASE_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models"
+    }
 
     var onFunctionCallListener: ((name: String, args: JSONObject?) -> Unit)? = null
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(35, TimeUnit.SECONDS)
         .build()
 
     fun updateApiKey(newApiKey: String) {
-        this.apiKey = newApiKey.trim()
-        AppLogger.info("Gemini", "API Key actualizada en repositorio")
+        this.apiKey = sanitizeApiKey(newApiKey)
+        val prefix = if (this.apiKey.length >= 3) this.apiKey.take(3) else "***"
+        AppLogger.info("Gemini", "API Key actualizada en repositorio (Formato detectado: '$prefix...')")
     }
 
-    fun hasApiKey(): Boolean = apiKey.isNotBlank()
+    fun hasApiKey(): Boolean = sanitizeApiKey(apiKey).isNotBlank()
 
-    // Equivalente a /api/gemini/check
+    /**
+     * Limpia comillas o espacios accidentales de la clave (soporta formato nuevo 'AQ....' y clásico 'AIza...').
+     */
+    private fun sanitizeApiKey(raw: String): String {
+        return raw.trim().removeSurrounding("\"").removeSurrounding("'").trim()
+    }
+
+    /**
+     * Construye la petición HTTP inyectando la clave en la cabecera oficial `x-goog-api-key`
+     * requerida por el nuevo estándar Google GenAI SDK para claves `AQ.` (sin exponerla en la URL).
+     */
+    private fun buildAuthenticatedRequest(url: String, payload: JSONObject): Request {
+        val cleanKey = sanitizeApiKey(apiKey)
+        val requestBody = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+
+        val builder = Request.Builder()
+            .url(url)
+            .addHeader("Content-Type", "application/json")
+            .addHeader("x-goog-api-key", cleanKey)
+
+        return builder.post(requestBody).build()
+    }
+
+    // Verificación de conexión con Gemini API
     suspend fun checkConnection(): Pair<Boolean, Long> = withContext(Dispatchers.IO) {
-        AppLogger.info("Gemini", "Verificando conexión con API de Gemini (ping)...")
+        val cleanKey = sanitizeApiKey(apiKey)
+        if (cleanKey.isBlank()) {
+            AppLogger.warn("Gemini", "No hay GEMINI_API_KEY configurada en .env ni en bóveda segura")
+            return@withContext Pair(false, 0L)
+        }
+
+        val keyType = if (cleanKey.startsWith("AQ", ignoreCase = true)) "Auth Key (AQ.)" else "API Key"
+        AppLogger.info("Gemini", "Verificando conexión con Google GenAI ($DEFAULT_MODEL) usando $keyType...")
         val start = System.currentTimeMillis()
         return@withContext try {
             val response = executePrompt("Hola")
             val latency = System.currentTimeMillis() - start
-            AppLogger.success("Gemini", "Conexión con Gemini verificada OK. Latencia: ${latency}ms")
+            AppLogger.success("Gemini", "Conexión con Gemini verificada OK ($keyType). Latencia: ${latency}ms")
             Pair(response.isNotBlank(), latency)
         } catch (e: Exception) {
             AppLogger.error("Gemini", "Fallo al verificar conexión con Gemini: ${e.message}")
@@ -50,24 +92,23 @@ class GeminiRepository(private var apiKey: String = "") {
         }
     }
 
-    // Flujo con Streaming SSE continuo y cancelable en tiempo real (Fase 1: Barge-In)
+    // Flujo con Streaming SSE continuo y cancelable en tiempo real (Barge-In)
     fun streamMessage(
         history: List<Pair<String, String>>,
         userMessage: String
     ): Flow<String> = flow {
-        if (apiKey.isBlank()) {
-            val err = "API Key de Gemini no configurada."
+        val cleanKey = sanitizeApiKey(apiKey)
+        if (cleanKey.isBlank()) {
+            val err = "API Key de Gemini no configurada. Ingresa tu nueva clave 'AQ...' en .env o en el panel."
             AppLogger.error("Gemini", err)
             throw IllegalStateException(err)
         }
 
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse&key=$apiKey"
+        val url = "$BASE_ENDPOINT/$DEFAULT_MODEL:streamGenerateContent?alt=sse"
         val payload = buildPayload(userMessage, history)
+        val request = buildAuthenticatedRequest(url, payload)
 
-        val requestBody = payload.toString().toRequestBody("application/json".toMediaType())
-        val request = Request.Builder().url(url).post(requestBody).build()
-
-        AppLogger.info("Gemini", "Iniciando streaming SSE con Gemini...")
+        AppLogger.info("Gemini", "Iniciando streaming SSE con Google GenAI ($DEFAULT_MODEL)...")
 
         val call = client.newCall(request)
         val response = call.execute()
@@ -75,7 +116,7 @@ class GeminiRepository(private var apiKey: String = "") {
         if (!response.isSuccessful) {
             val errBody = response.body?.string() ?: ""
             response.close()
-            val err = "Error HTTP ${response.code} en stream: $errBody"
+            val err = "Error HTTP ${response.code} en stream GenAI: $errBody"
             AppLogger.error("Gemini", err)
             throw Exception(err)
         }
@@ -86,7 +127,7 @@ class GeminiRepository(private var apiKey: String = "") {
             BufferedReader(InputStreamReader(responseBody.byteStream(), Charsets.UTF_8)).use { reader ->
                 var line: String?
                 while (reader.readLine().also { line = it } != null) {
-                    currentCoroutineContext().ensureActive() // Cooperativo con cancelación de Coroutine
+                    currentCoroutineContext().ensureActive()
 
                     val currentLine = line?.trim() ?: continue
                     if (currentLine.startsWith("data:")) {
@@ -116,8 +157,8 @@ class GeminiRepository(private var apiKey: String = "") {
                                         }
                                     }
                                 }
-                            } catch (e: Exception) {
-                                // Línea de metadatos o fragmento incompleto
+                            } catch (_: Exception) {
+                                // Fragmento parcial de metadatos SSE
                             }
                         }
                     }
@@ -152,7 +193,6 @@ class GeminiRepository(private var apiKey: String = "") {
             put("parts", JSONArray().put(JSONObject().put("text", message)))
         })
 
-        // Herramientas declaradas según el Paso 3 de modulo de musica.md
         val toolsArray = JSONArray().apply {
             put(JSONObject().apply {
                 put("functionDeclarations", JSONArray().apply {
@@ -205,7 +245,7 @@ class GeminiRepository(private var apiKey: String = "") {
                                 })
                                 put("fecha", JSONObject().apply {
                                     put("type", "STRING")
-                                    put("description", "Fecha en formato YYYY-MM-DD (ej. 2026-11-18). Si es para hoy usar la fecha actual; si es para mañana, el día siguiente.")
+                                    put("description", "Fecha en formato YYYY-MM-DD (ej. 2026-11-26). Si es para hoy usar la fecha actual; si es para mañana, el día siguiente.")
                                 })
                                 put("hora", JSONObject().apply {
                                     put("type", "STRING")
@@ -339,22 +379,21 @@ class GeminiRepository(private var apiKey: String = "") {
     }
 
     private fun executePrompt(message: String, history: List<Pair<String, String>> = emptyList()): String {
-        if (apiKey.isBlank()) {
+        val cleanKey = sanitizeApiKey(apiKey)
+        if (cleanKey.isBlank()) {
             val err = "API Key de Gemini no configurada."
             AppLogger.error("Gemini", err)
             throw IllegalStateException(err)
         }
 
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey"
+        val url = "$BASE_ENDPOINT/$DEFAULT_MODEL:generateContent"
         val payload = buildPayload(message, history)
-
-        val requestBody = payload.toString().toRequestBody("application/json".toMediaType())
-        val request = Request.Builder().url(url).post(requestBody).build()
+        val request = buildAuthenticatedRequest(url, payload)
 
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
                 val errBody = response.body?.string() ?: ""
-                val err = "Error HTTP ${response.code} desde Gemini: $errBody"
+                val err = "Error HTTP ${response.code} desde Google GenAI: $errBody"
                 AppLogger.error("Gemini", err)
                 throw Exception(err)
             }

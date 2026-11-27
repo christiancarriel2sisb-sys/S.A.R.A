@@ -86,6 +86,7 @@ fun JevNeuralStudioScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
+                        modifier = Modifier.weight(1f).padding(end = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -101,19 +102,24 @@ fun JevNeuralStudioScreen(
                                 color = Color(0xFFFFA502),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                fontFamily = FontFamily.Monospace
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 1
                             )
                             Text(
-                                text = "Vocabulario: ${metrics.vocabularySize} raíces/bigramas | Muestras: ${metrics.totalSamples} | Épocas: ${metrics.totalEpochsTrained} | Precisión: ${"%.1f".format(metrics.trainingAccuracy * 100)}% | Loss: ${"%.4f".format(metrics.currentLoss)}",
+                                text = "Vocabulario: ${metrics.vocabularySize} raíces | Muestras: ${metrics.totalSamples} | Épocas: ${metrics.totalEpochsTrained} | Precisión: ${"%.1f".format(metrics.trainingAccuracy * 100)}% | Loss: ${"%.4f".format(metrics.currentLoss)}",
                                 color = Color(0xFF00FFCC),
                                 fontSize = 10.sp,
-                                fontFamily = FontFamily.Monospace
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 1
                             )
                         }
                     }
 
-                    // Botones rápidos para saltar a los demás módulos del Desarrollador
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // Botones rápidos bien separados para saltar a los demás módulos del Desarrollador
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         OutlinedButton(
                             onClick = { showDictionaryModal = true },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
@@ -123,35 +129,60 @@ fun JevNeuralStudioScreen(
                             Text("Ver Diccionario", color = Color(0xFF00F0FF), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
 
-                        IconButton(
-                            onClick = onSwitchToRobotFace,
-                            modifier = Modifier.size(32.dp).clip(CircleShape).background(Color(0x22FFFFFF))
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color(0x26FFFFFF))
+                                .border(1.dp, Color(0x44FFFFFF), CircleShape)
+                                .clickable { onSwitchToRobotFace() },
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Default.Face, contentDescription = "Sara", tint = Color.White, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.Face, contentDescription = "Sara", tint = Color.White, modifier = Modifier.size(17.dp))
                         }
-                        IconButton(
-                            onClick = onSwitchToVision,
-                            modifier = Modifier.size(32.dp).clip(CircleShape).background(Color(0x22FFFFFF))
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color(0x26FFFFFF))
+                                .border(1.dp, Color(0x4400F0FF), CircleShape)
+                                .clickable { onSwitchToVision() },
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Default.CenterFocusStrong, contentDescription = "Visión", tint = Color(0xFF00F0FF), modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.CenterFocusStrong, contentDescription = "Visión", tint = Color(0xFF00F0FF), modifier = Modifier.size(17.dp))
                         }
-                        IconButton(
-                            onClick = onSwitchToReminders,
-                            modifier = Modifier.size(32.dp).clip(CircleShape).background(Color(0x22FFFFFF))
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color(0x26FFFFFF))
+                                .border(1.dp, Color(0x44FFD32A), CircleShape)
+                                .clickable { onSwitchToReminders() },
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Default.Alarm, contentDescription = "Recordatorios", tint = Color(0xFFFFD32A), modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.Alarm, contentDescription = "Recordatorios", tint = Color(0xFFFFD32A), modifier = Modifier.size(17.dp))
                         }
-                        IconButton(
-                            onClick = onSwitchToMusic,
-                            modifier = Modifier.size(32.dp).clip(CircleShape).background(Color(0x22FFFFFF))
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color(0x26FFFFFF))
+                                .border(1.dp, Color(0x44FF4757), CircleShape)
+                                .clickable { onSwitchToMusic() },
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Default.MusicNote, contentDescription = "Música", tint = Color(0xFFFF4757), modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.MusicNote, contentDescription = "Música", tint = Color(0xFFFF4757), modifier = Modifier.size(17.dp))
                         }
-                        IconButton(
-                            onClick = { showLogDialog = true },
-                            modifier = Modifier.size(32.dp).clip(CircleShape).background(Color(0x22FFFFFF))
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color(0x26FFFFFF))
+                                .border(1.dp, Color(0x442ED573), CircleShape)
+                                .clickable { showLogDialog = true },
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Default.Terminal, contentDescription = "Logs", tint = Color(0xFF2ED573), modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.Terminal, contentDescription = "Logs", tint = Color(0xFF2ED573), modifier = Modifier.size(17.dp))
                         }
                     }
                 }
