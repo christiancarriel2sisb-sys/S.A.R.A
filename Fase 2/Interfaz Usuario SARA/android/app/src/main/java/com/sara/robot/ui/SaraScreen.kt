@@ -199,7 +199,7 @@ fun SaraScreen(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (onSwitchToVision != null) {
                 IconButton(
