@@ -17,18 +17,12 @@ enum class JevIntentModule(
     val isLocalZeroToken: Boolean
 ) {
     RECORDATORIO(0, "Módulo de Recordatorios", 0xFFFFD32A, true),
-<<<<<<< HEAD
-    MUSICA(1, "Módulo de Música y Multimedia", 0xFFFF4757, true),
-    CHAT_FAMILIAR(2, "Módulo de Chat Familiar", 0xFF8A7DFF, true),
-    MOVIMIENTO_ROSTRO(3, "Módulo de Movimiento y Búsqueda Facial", 0xFF00F0FF, true),
-    ESTIMULACION_COGNITIVA(4, "Módulo de Estimulación Cognitiva", 0xFF00FFCC, true),
-=======
     MUSICA(1, "Módulo de Música (Reproducir)", 0xFFFF4757, true),
     MUSICA_PAUSA_QUITAR(2, "Módulo de Música (Pausar / Quitar)", 0xFFFF6B81, true),
     CHAT_FAMILIAR(3, "Módulo de Chat Familiar (Jev + Gemini)", 0xFF8A7DFF, true),
     MOVIMIENTO_ROSTRO(4, "Módulo de Movimiento y Búsqueda Facial", 0xFF00F0FF, true),
->>>>>>> 9dccaebf287e05786454a6e222a1f42d984d5a85
-    CONVERSACION_LIBRE(5, "Conversación Abierta (Fallback Gemini)", 0xFF2ED573, false);
+    ESTIMULACION_COGNITIVA(5, "Módulo de Estimulación Cognitiva", 0xFF00FFCC, true),
+    CONVERSACION_LIBRE(6, "Conversación Abierta (Fallback Gemini)", 0xFF2ED573, false);
 
     companion object {
         fun fromIndex(idx: Int): JevIntentModule = entries.first { it.index == idx }
@@ -183,7 +177,6 @@ object JevNeuralIntentClassifier {
             "reproduce una cancion alegre",
             "quiero escuchar los prisioneros",
             "ponme un tema de rock clasico",
-<<<<<<< HEAD
             "pausa la musica por favor",
             "deten la cancion",
             "quita la musica por favor",
@@ -192,8 +185,6 @@ object JevNeuralIntentClassifier {
             "saca la musica",
             "sube el volumen de la musica",
             "baja un poco el volumen",
-=======
->>>>>>> 9dccaebf287e05786454a6e222a1f42d984d5a85
             "pon canciones de violeta parra",
             "toca algo de boleros antiguos",
             "reproducir lista de musica relajante",

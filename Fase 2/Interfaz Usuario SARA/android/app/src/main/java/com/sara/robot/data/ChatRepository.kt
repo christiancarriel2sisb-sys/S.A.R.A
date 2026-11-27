@@ -39,11 +39,10 @@ class ChatRepository(context: Context) {
             return@withContext Result.failure(IllegalArgumentException("El mensaje no puede estar vacío"))
         }
 
-<<<<<<< HEAD
+
         // Buscar contacto por coincidencia flexible (nombre o nombre completo)
-=======
+
         // Buscar contacto de forma inteligente (insensible a tildes, soporta nombre, apellido o nombre completo)
->>>>>>> 9dccaebf287e05786454a6e222a1f42d984d5a85
         val contacto = buscarContactoPorNombre(cleanName)
             ?: return@withContext Result.failure(NoSuchElementException("No se encontró a '$cleanName' en los contactos familiares"))
 
@@ -126,19 +125,12 @@ class ChatRepository(context: Context) {
     }
 
     suspend fun buscarContactoPorNombre(nombre: String): ContactoEmergenciaEntity? = withContext(Dispatchers.IO) {
-<<<<<<< HEAD
+
         val q = nombre.trim().lowercase()
         if (q.isBlank()) return@withContext null
 
         contactoDao.findContactoByName(q)?.let { return@withContext it }
 
-        val todos = contactoDao.getAllContactos().first()
-        return@withContext todos.firstOrNull { c ->
-            val nom = c.nombre.lowercase()
-            val full = "${c.nombre} ${c.apellido}".lowercase()
-            q.contains(nom) || nom.contains(q) || full.contains(q) || q.contains(full)
-        }
-=======
         val target = normalizeText(nombre)
         if (target.isBlank()) return@withContext null
 
@@ -164,7 +156,6 @@ class ChatRepository(context: Context) {
 
         // 3. Fallback a consulta SQL
         contactoDao.findContactoByName(nombre.trim())
->>>>>>> 9dccaebf287e05786454a6e222a1f42d984d5a85
     }
 
     suspend fun getContactoById(id: Long): ContactoEmergenciaEntity? = withContext(Dispatchers.IO) {

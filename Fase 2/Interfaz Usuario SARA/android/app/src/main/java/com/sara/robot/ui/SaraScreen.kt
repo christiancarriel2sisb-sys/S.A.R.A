@@ -177,7 +177,10 @@ fun SaraScreen(
 
                         val saraResolutionSelector = ResolutionSelector.Builder()
                             .setAspectRatioStrategy(
-                                AspectRatioStrategy(AspectRatio.RATIO_16_9, AspectRatioStrategy.FALLBACK_RULE_AUTO)
+                                AspectRatioStrategy(
+                                    AspectRatio.RATIO_16_9,
+                                    AspectRatioStrategy.FALLBACK_RULE_AUTO
+                                )
                             )
                             .setResolutionStrategy(
                                 ResolutionStrategy(
@@ -197,15 +200,27 @@ fun SaraScreen(
                             }
 
                         try {
-                            val hasFront = try { cameraProvider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) } catch (_: Exception) { false }
-                            val hasBack = try { cameraProvider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) } catch (_: Exception) { false }
+                            val hasFront = try {
+                                cameraProvider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)
+                            } catch (_: Exception) {
+                                false
+                            }
+                            val hasBack = try {
+                                cameraProvider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)
+                            } catch (_: Exception) {
+                                false
+                            }
 
                             if (!hasFront && !hasBack) {
-                                AppLogger.warn("SaraScreen", "Cámara no detectada en el dispositivo (0 sensores). Operando en modo sin visión.")
+                                AppLogger.warn(
+                                    "SaraScreen",
+                                    "Cámara no detectada en el dispositivo (0 sensores). Operando en modo sin visión."
+                                )
                                 return@addListener
                             }
 
-                            val selector = if (hasFront) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+                            val selector =
+                                if (hasFront) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
                             analyzer.isFrontCamera = hasFront
                             cameraProvider.unbindAll()
                             cameraProvider.bindToLifecycle(
@@ -214,7 +229,10 @@ fun SaraScreen(
                                 preview,
                                 imageAnalysis
                             )
-                            AppLogger.info("SaraScreen", "CameraX vinculada en segundo plano (${if (hasFront) "FRONTAL" else "TRASERA"})")
+                            AppLogger.info(
+                                "SaraScreen",
+                                "CameraX vinculada en segundo plano (${if (hasFront) "FRONTAL" else "TRASERA"})"
+                            )
                         } catch (e: Exception) {
                             AppLogger.warn("SaraScreen", "No se pudo vincular cámara: ${e.message}")
                         }
@@ -233,16 +251,7 @@ fun SaraScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-<<<<<<< HEAD
-=======
-        if (showFaceBoundingBox) {
-            FaceBoundingBoxOverlay(
-                trackingData = trackingData,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
 
->>>>>>> 9dccaebf287e05786454a6e222a1f42d984d5a85
         Row(
             modifier = Modifier
                 .align(Alignment.TopStart)

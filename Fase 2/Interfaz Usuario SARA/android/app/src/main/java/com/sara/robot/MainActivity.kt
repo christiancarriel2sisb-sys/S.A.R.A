@@ -17,6 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalMinimumInteractiveComponentEnforcement
 import androidx.compose.material3.MaterialTheme
@@ -25,6 +26,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import com.sara.robot.cognitive.CognitiveGameType
@@ -126,200 +128,190 @@ class MainActivity : ComponentActivity() {
             ) {
                 MaterialTheme {
                     Surface(modifier = Modifier.fillMaxSize()) {
-                    var currentRole by remember { mutableStateOf<UserRole?>(null) }
-                    var developerScreen by remember { mutableStateOf(AppScreen.ROBOT_FACE) }
-                    var patientCognitiveGameTarget by remember { mutableStateOf<CognitiveGameType?>(null) }
-                    var showPatientCognitiveGames by remember { mutableStateOf(false) }
+                        var currentRole by remember { mutableStateOf<UserRole?>(null) }
+                        var developerScreen by remember { mutableStateOf(AppScreen.ROBOT_FACE) }
+                        var patientCognitiveGameTarget by remember { mutableStateOf<CognitiveGameType?>(null) }
+                        var showPatientCognitiveGames by remember { mutableStateOf(false) }
 
-                    // Conectar evento de la Red Neuronal Jev para abrir los juegos de estimulación cognitiva por voz
-                    DisposableEffect(Unit) {
-                        viewModel.onOpenCognitiveGamesRequested = { gameTarget ->
-                            if (currentRole == UserRole.DESARROLLADOR) {
-                                patientCognitiveGameTarget = gameTarget
-                                developerScreen = AppScreen.COGNITIVE_GAMES
-                            } else if (currentRole == UserRole.PACIENTE) {
-                                patientCognitiveGameTarget = gameTarget
-                                showPatientCognitiveGames = true
+                        // Conectar evento de la Red Neuronal Jev para abrir los juegos de estimulación cognitiva por voz
+                        DisposableEffect(Unit) {
+                            viewModel.onOpenCognitiveGamesRequested = { gameTarget ->
+                                if (currentRole == UserRole.DESARROLLADOR) {
+                                    patientCognitiveGameTarget = gameTarget
+                                    developerScreen = AppScreen.COGNITIVE_GAMES
+                                } else if (currentRole == UserRole.PACIENTE) {
+                                    patientCognitiveGameTarget = gameTarget
+                                    showPatientCognitiveGames = true
+                                }
+                            }
+                            onDispose {
+                                viewModel.onOpenCognitiveGamesRequested = null
                             }
                         }
-                        onDispose {
-                            viewModel.onOpenCognitiveGamesRequested = null
-                        }
-                    }
 
-                    // Control de modo paciente y ciclo de escucha: solo permitir escucha activa en la vista de conversación de Sara
-                    LaunchedEffect(currentRole, developerScreen, showPatientCognitiveGames) {
-                        val isPatient = (currentRole == UserRole.PACIENTE)
-                        viewModel.isPatientModeActive = isPatient
-                        val isInSaraConversationView =
-                            (currentRole == UserRole.PACIENTE && !showPatientCognitiveGames) ||
-                            (currentRole == UserRole.DESARROLLADOR && developerScreen == AppScreen.ROBOT_FACE)
-                        if (!isInSaraConversationView) {
-                            viewModel.stopListening()
+                        // Control de modo paciente y ciclo de escucha: solo permitir escucha activa en la vista de conversación de Sara
+                        LaunchedEffect(currentRole, developerScreen, showPatientCognitiveGames) {
+                            val isPatient = (currentRole == UserRole.PACIENTE)
+                            viewModel.isPatientModeActive = isPatient
+                            val isInSaraConversationView =
+                                (currentRole == UserRole.PACIENTE && !showPatientCognitiveGames) ||
+                                        (currentRole == UserRole.DESARROLLADOR && developerScreen == AppScreen.ROBOT_FACE)
+                            if (!isInSaraConversationView) {
+                                viewModel.stopListening()
+                            }
                         }
-                    }
 
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        if (currentRole == null) {
-                            // VISTA CON 4 BOTONES: USUARIO, ADMIN, FAMILIAR, DESARROLLADOR
-                            RoleSelectionScreen(
-                                onSelectRole = { selectedRole ->
-                                    currentRole = selectedRole
-                                    if (selectedRole == UserRole.DESARROLLADOR) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            if (currentRole == null) {
+                                // VISTA CON 4 BOTONES: USUARIO, ADMIN, FAMILIAR, DESARROLLADOR
+                                RoleSelectionScreen(
+                                    onSelectRole = { selectedRole ->
+                                        currentRole = selectedRole
+                                        if (selectedRole == UserRole.DESARROLLADOR) {
+                                            developerScreen = AppScreen.ROBOT_FACE
+                                        }
+                                    }
+                                )
+                            } else {
+                                // BackHandler nativo: al presionar Atrás vuelve a la selección de perfiles
+                                BackHandler {
+                                    if (currentRole == UserRole.DESARROLLADOR && developerScreen != AppScreen.ROBOT_FACE) {
                                         developerScreen = AppScreen.ROBOT_FACE
-                                    }
-                                }
-                            )
-                        } else {
-                            // BackHandler nativo: al presionar Atrás vuelve a la selección de perfiles
-                            BackHandler {
-                                if (currentRole == UserRole.DESARROLLADOR && developerScreen != AppScreen.ROBOT_FACE) {
-                                    developerScreen = AppScreen.ROBOT_FACE
-                                } else {
-                                    currentRole = null
-                                }
-                            }
-
-                            when (currentRole!!) {
-                                UserRole.PACIENTE -> {
-<<<<<<< HEAD
-                                    // 1. USUARIO: Solo rostro y voz de Sara (y juegos cognitivos cuando Jev detecta intención de jugar)
-                                    if (showPatientCognitiveGames) {
-                                        CognitiveGameScreen(
-                                            initialGameType = patientCognitiveGameTarget,
-                                            isDeveloperMode = false,
-                                            onBackToHome = {
-                                                showPatientCognitiveGames = false
-                                                patientCognitiveGameTarget = null
-                                            }
-                                        )
                                     } else {
-                                        SaraScreen(
-                                            viewModel = viewModel,
-                                            onSwitchToVision = null,
-                                            onSwitchToNavigation = null,
-                                            onSwitchToReminders = null,
-                                            onSwitchToMusic = null,
-                                            onSwitchToChat = null,
-                                            onSwitchToJevStudio = null,
-                                            onSwitchToCognitiveGames = null,
-                                            onExitToRoleSelection = null
-                                        )
+                                        currentRole = null
                                     }
-=======
-                                    // 1. USUARIO: Solo rostro y voz de Sara, sin menús técnicos ni cuadro azul de visión.
-                                    SaraScreen(
-                                        viewModel = viewModel,
-                                        showFaceBoundingBox = false,
-                                        onSwitchToVision = null,
-                                        onSwitchToNavigation = null,
-                                        onSwitchToReminders = null,
-                                        onSwitchToMusic = null,
-                                        onSwitchToChat = null,
-                                        onSwitchToJevStudio = null,
-                                        onExitToRoleSelection = null
-                                    )
->>>>>>> 9dccaebf287e05786454a6e222a1f42d984d5a85
                                 }
 
-                                UserRole.ADMINISTRADOR -> {
-                                    // 2. ADMINISTRADOR: Panel interactivo con barra lateral (Pacientes, Familiares, Recordatorios, Música, Control de Sara)
-                                    AdminDashboardScreen(
-                                        viewModel = viewModel,
-                                        onExitToRoleSelection = { currentRole = null }
-                                    )
-                                }
-
-                                UserRole.FAMILIAR -> {
-                                    // 3. FAMILIAR: Chat privado de texto directo con el paciente.
-                                    FamilyChatScreen(
-                                        chatRepository = viewModel.chatRepository,
-                                        onBackToRoleSelection = { currentRole = null }
-                                    )
-                                }
-
-                                UserRole.DESARROLLADOR -> {
-                                    // 4. DESARROLLADOR (CHRISTIAN): Todos los módulos operativos de Sara + Laboratorio Red Neuronal Jev
-                                    when (developerScreen) {
-                                        AppScreen.ROBOT_FACE -> {
-                                            // En el módulo de conversación de Sara se desactiva el cuadro azul de visión
-                                            // para que no se sobreponga; el testeo facial se realiza en UNIFIED_VISION.
+                                when (currentRole!!) {
+                                    // CAMBIO 1: Se eliminó el segundo bloque SaraScreen() duplicado que quedaba suelto
+                                    // debajo de este if/else dentro de UserRole.PACIENTE.
+                                    UserRole.PACIENTE -> {
+                                        // 1. USUARIO: Solo rostro y voz de Sara (y juegos cognitivos cuando Jev detecta intención de jugar)
+                                        if (showPatientCognitiveGames) {
+                                            CognitiveGameScreen(
+                                                initialGameType = patientCognitiveGameTarget,
+                                                isDeveloperMode = false,
+                                                onBackToHome = {
+                                                    showPatientCognitiveGames = false
+                                                    patientCognitiveGameTarget = null
+                                                }
+                                            )
+                                        } else {
                                             SaraScreen(
                                                 viewModel = viewModel,
                                                 showFaceBoundingBox = false,
-                                                onSwitchToVision = { developerScreen = AppScreen.UNIFIED_VISION },
-                                                onSwitchToNavigation = { developerScreen = AppScreen.UNIFIED_VISION },
-                                                onSwitchToReminders = { developerScreen = AppScreen.REMINDERS },
-                                                onSwitchToMusic = { developerScreen = AppScreen.MUSIC },
+                                                onSwitchToVision = null,
+                                                onSwitchToNavigation = null,
+                                                onSwitchToReminders = null,
+                                                onSwitchToMusic = null,
                                                 onSwitchToChat = null,
-                                                onSwitchToJevStudio = { developerScreen = AppScreen.JEV_NEURAL_STUDIO },
-                                                onSwitchToCognitiveGames = {
-                                                    patientCognitiveGameTarget = null
-                                                    developerScreen = AppScreen.COGNITIVE_GAMES
-                                                },
-                                                onExitToRoleSelection = { currentRole = null }
+                                                onSwitchToJevStudio = null,
+                                                onSwitchToCognitiveGames = null,
+                                                onExitToRoleSelection = null
                                             )
                                         }
-                                        AppScreen.UNIFIED_VISION, AppScreen.VISION, AppScreen.NAVIGATION -> {
-                                            UnifiedVisionScreen(
-                                                onSwitchToRobotFace = { developerScreen = AppScreen.ROBOT_FACE },
-                                                onSwitchToReminders = { developerScreen = AppScreen.REMINDERS },
-                                                onSwitchToMusic = { developerScreen = AppScreen.MUSIC }
-                                            )
-                                        }
-                                        AppScreen.REMINDERS -> {
-                                            ReminderScreen(
-                                                onSwitchToRobotFace = { developerScreen = AppScreen.ROBOT_FACE },
-                                                onSwitchToVision = { developerScreen = AppScreen.UNIFIED_VISION },
-                                                onSwitchToNavigation = { developerScreen = AppScreen.JEV_NEURAL_STUDIO },
-                                                onTestSaraVoice = { message ->
-                                                    developerScreen = AppScreen.ROBOT_FACE
-                                                    viewModel.hablarRecordatorio(message)
-                                                },
-                                                recordatorioRepository = viewModel.recordatorioRepository
-                                            )
-                                        }
-                                        AppScreen.MUSIC -> {
-                                            MusicScreen(
-                                                viewModel = viewModel,
-                                                onSwitchToRobotFace = { developerScreen = AppScreen.ROBOT_FACE },
-                                                onSwitchToVision = { developerScreen = AppScreen.UNIFIED_VISION },
-                                                onSwitchToNavigation = { developerScreen = AppScreen.JEV_NEURAL_STUDIO },
-                                                onSwitchToReminders = { developerScreen = AppScreen.REMINDERS }
-                                            )
-                                        }
-                                        AppScreen.JEV_NEURAL_STUDIO -> {
-                                            JevNeuralStudioScreen(
-                                                onSwitchToRobotFace = { developerScreen = AppScreen.ROBOT_FACE },
-                                                onSwitchToVision = { developerScreen = AppScreen.UNIFIED_VISION },
-                                                onSwitchToReminders = { developerScreen = AppScreen.REMINDERS },
-                                                onSwitchToMusic = { developerScreen = AppScreen.MUSIC },
-                                                onExecuteInSaraOrchestrator = { phrase ->
-                                                    developerScreen = AppScreen.ROBOT_FACE
-                                                    viewModel.processUserMessage(phrase)
-                                                }
-                                            )
-                                        }
-                                        AppScreen.COGNITIVE_GAMES -> {
-                                            CognitiveGameScreen(
-                                                initialGameType = patientCognitiveGameTarget,
-                                                isDeveloperMode = true,
-                                                onBackToHome = {
-                                                    patientCognitiveGameTarget = null
-                                                    developerScreen = AppScreen.ROBOT_FACE
-                                                }
-                                            )
+                                    }
+
+                                    UserRole.ADMINISTRADOR -> {
+                                        // 2. ADMINISTRADOR: Panel interactivo con barra lateral (Pacientes, Familiares, Recordatorios, Música, Control de Sara)
+                                        AdminDashboardScreen(
+                                            viewModel = viewModel,
+                                            onExitToRoleSelection = { currentRole = null }
+                                        )
+                                    }
+
+                                    UserRole.FAMILIAR -> {
+                                        // 3. FAMILIAR: Chat privado de texto directo con el paciente.
+                                        FamilyChatScreen(
+                                            chatRepository = viewModel.chatRepository,
+                                            onBackToRoleSelection = { currentRole = null }
+                                        )
+                                    }
+
+                                    UserRole.DESARROLLADOR -> {
+                                        // 4. DESARROLLADOR (CHRISTIAN): Todos los módulos operativos de Sara + Laboratorio Red Neuronal Jev
+                                        when (developerScreen) {
+                                            AppScreen.ROBOT_FACE -> {
+                                                // En el módulo de conversación de Sara se desactiva el cuadro azul de visión
+                                                // para que no se sobreponga; el testeo facial se realiza en UNIFIED_VISION.
+                                                SaraScreen(
+                                                    viewModel = viewModel,
+                                                    showFaceBoundingBox = false,
+                                                    onSwitchToVision = { developerScreen = AppScreen.UNIFIED_VISION },
+                                                    onSwitchToNavigation = { developerScreen = AppScreen.UNIFIED_VISION },
+                                                    onSwitchToReminders = { developerScreen = AppScreen.REMINDERS },
+                                                    onSwitchToMusic = { developerScreen = AppScreen.MUSIC },
+                                                    onSwitchToChat = null,
+                                                    onSwitchToJevStudio = { developerScreen = AppScreen.JEV_NEURAL_STUDIO },
+                                                    onSwitchToCognitiveGames = {
+                                                        patientCognitiveGameTarget = null
+                                                        developerScreen = AppScreen.COGNITIVE_GAMES
+                                                    },
+                                                    onExitToRoleSelection = { currentRole = null }
+                                                )
+                                            }
+                                            AppScreen.UNIFIED_VISION, AppScreen.VISION, AppScreen.NAVIGATION -> {
+                                                UnifiedVisionScreen(
+                                                    onSwitchToRobotFace = { developerScreen = AppScreen.ROBOT_FACE },
+                                                    onSwitchToReminders = { developerScreen = AppScreen.REMINDERS },
+                                                    onSwitchToMusic = { developerScreen = AppScreen.MUSIC }
+                                                )
+                                            }
+                                            AppScreen.REMINDERS -> {
+                                                ReminderScreen(
+                                                    onSwitchToRobotFace = { developerScreen = AppScreen.ROBOT_FACE },
+                                                    onSwitchToVision = { developerScreen = AppScreen.UNIFIED_VISION },
+                                                    onSwitchToNavigation = { developerScreen = AppScreen.JEV_NEURAL_STUDIO },
+                                                    onTestSaraVoice = { message ->
+                                                        developerScreen = AppScreen.ROBOT_FACE
+                                                        viewModel.hablarRecordatorio(message)
+                                                    },
+                                                    recordatorioRepository = viewModel.recordatorioRepository
+                                                )
+                                            }
+                                            AppScreen.MUSIC -> {
+                                                MusicScreen(
+                                                    viewModel = viewModel,
+                                                    onSwitchToRobotFace = { developerScreen = AppScreen.ROBOT_FACE },
+                                                    onSwitchToVision = { developerScreen = AppScreen.UNIFIED_VISION },
+                                                    onSwitchToNavigation = { developerScreen = AppScreen.JEV_NEURAL_STUDIO },
+                                                    onSwitchToReminders = { developerScreen = AppScreen.REMINDERS }
+                                                )
+                                            }
+                                            AppScreen.JEV_NEURAL_STUDIO -> {
+                                                JevNeuralStudioScreen(
+                                                    onSwitchToRobotFace = { developerScreen = AppScreen.ROBOT_FACE },
+                                                    onSwitchToVision = { developerScreen = AppScreen.UNIFIED_VISION },
+                                                    onSwitchToReminders = { developerScreen = AppScreen.REMINDERS },
+                                                    onSwitchToMusic = { developerScreen = AppScreen.MUSIC },
+                                                    onExecuteInSaraOrchestrator = { phrase ->
+                                                        developerScreen = AppScreen.ROBOT_FACE
+                                                        viewModel.processUserMessage(phrase)
+                                                    }
+                                                )
+                                            }
+                                            AppScreen.COGNITIVE_GAMES -> {
+                                                CognitiveGameScreen(
+                                                    initialGameType = patientCognitiveGameTarget,
+                                                    isDeveloperMode = true,
+                                                    onBackToHome = {
+                                                        patientCognitiveGameTarget = null
+                                                        developerScreen = AppScreen.ROBOT_FACE
+                                                    }
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
-                        }
 
-                        // Reproductor Global YouTube en segundo plano
-                        GlobalYouTubePlayer(viewModel = viewModel)
+                            // CAMBIO 2: Se reactivó GlobalYouTubePlayer (antes comentado con //) para mantener
+                            // la reproducción de música en segundo plano.
+                            GlobalYouTubePlayer(viewModel = viewModel)
+                        }
+                        // CAMBIO 3: Se eliminó una llave de cierre "}" sobrante que había aquí.
                     }
                 }
-            }
             }
         }
     }
@@ -346,7 +338,12 @@ fun GlobalYouTubePlayer(viewModel: SaraViewModel) {
     val reproductorManager = viewModel.reproductorManager
     val playerState by reproductorManager.playerState.collectAsState()
 
+    // CAMBIO 4: Si no hay video activo, no se monta el WebView para evitar que tape la pantalla
+    // de blanco al iniciar la app en el emulador.
+    if (playerState.currentVideoId.isBlank()) return
+
     AndroidView(
+        modifier = Modifier.size(1.dp),
         factory = { context ->
             WebView(context).apply {
                 layoutParams = ViewGroup.LayoutParams(1, 1)

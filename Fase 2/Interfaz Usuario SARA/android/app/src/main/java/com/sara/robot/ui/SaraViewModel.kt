@@ -59,7 +59,8 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
 
     // Gestores Multimedia según guía técnica modulo de musica.md
     val reproductorManager = com.sara.robot.music.ReproductorManager(application)
-    val youTubeMusicRepository = com.sara.robot.music.YouTubeMusicRepository(securePreferences.getGoogleCloudApiKey())
+    val youTubeMusicRepository =
+        com.sara.robot.music.YouTubeMusicRepository(securePreferences.getGoogleCloudApiKey())
 
     // Repositorio de Chat Privado y Contactos Familiares
     val chatRepository = com.sara.robot.data.ChatRepository(application)
@@ -77,9 +78,11 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
     private val jevOrchestrator = com.sara.robot.navigation.reasoning.JevDecisionEngine()
 
     // Evento reactivo para abrir el módulo de Estimulación Cognitiva cuando Jev detecta intención de jugar
-    var onOpenCognitiveGamesRequested: ((com.sara.robot.cognitive.CognitiveGameType?) -> Unit)? = null
+    var onOpenCognitiveGamesRequested: ((com.sara.robot.cognitive.CognitiveGameType?) -> Unit)? =
+        null
 
     enum class BiometricVoiceStep { NONE, WAITING_CONSENT, WAITING_NAME }
+
     var biometricVoiceStep: BiometricVoiceStep = BiometricVoiceStep.NONE
         private set
     private var pendingBiometricBitmap: android.graphics.Bitmap? = null
@@ -93,6 +96,7 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
 
     //job cancelable para controlar la duración de los movimientos por voz
     private var movementJob: Job? = null
+
     // Acumulador de fragmentos para oraciones (Fase 2: Sentence Chunking)
     private val sentenceBuffer = StringBuilder()
 
@@ -109,16 +113,23 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
         AppLogger.info("App", "Iniciando SaraViewModel con soporte Barge-In (Iteración 1)...")
         val apiKey = securePreferences.getApiKey()
         if (apiKey.isNotBlank()) {
-            val masked = if (apiKey.length > 8) "${apiKey.take(4)}...${apiKey.takeLast(4)}" else "***"
+            val masked =
+                if (apiKey.length > 8) "${apiKey.take(4)}...${apiKey.takeLast(4)}" else "***"
             AppLogger.success("App", "API Key cargada desde entorno: $masked")
             checkConnection()
         } else {
-            AppLogger.error("App", "No se encontró GEMINI_API_KEY en variables de entorno ni en .env")
+            AppLogger.error(
+                "App",
+                "No se encontró GEMINI_API_KEY en variables de entorno ni en .env"
+            )
         }
 
         try {
             // usar la distancia unica compartida de SerialDispatcher
-            serialDispatcher = com.sara.robot.navigation.actuator.SerialDispatcher.getInstance(application, viewModelScope)
+            serialDispatcher = com.sara.robot.navigation.actuator.SerialDispatcher.getInstance(
+                application,
+                viewModelScope
+            )
         } catch (e: Exception) {
             AppLogger.warn("SaraViewModel", "No se pudo inicializar SerialDispatcher: ${e.message}")
         }
@@ -161,16 +172,24 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
                 "controlar_multimedia" -> {
                     val accion = args?.optString("accion", "reproducir") ?: "reproducir"
                     val query = args?.optString("query", "") ?: ""
-                    AppLogger.success("SaraViewModel", "Tool 'controlar_multimedia' invocada: accion=$accion, query='$query'")
+                    AppLogger.success(
+                        "SaraViewModel",
+                        "Tool 'controlar_multimedia' invocada: accion=$accion, query='$query'"
+                    )
                     ejecutarComandoMultimedia(accion, query)
                 }
+
                 "enviar_mensaje_familiar" -> {
                     val destinatario = args?.optString("destinatario", "") ?: ""
                     val mensaje = args?.optString("mensaje", "") ?: ""
-                    AppLogger.success("SaraViewModel", "Tool 'enviar_mensaje_familiar' invocada: destinatario=$destinatario, mensaje='$mensaje'")
+                    AppLogger.success(
+                        "SaraViewModel",
+                        "Tool 'enviar_mensaje_familiar' invocada: destinatario=$destinatario, mensaje='$mensaje'"
+                    )
                     if (destinatario.isNotBlank() && mensaje.isNotBlank()) {
                         viewModelScope.launch {
-                            val result = chatRepository.enviarMensajeDesdePaciente(destinatario, mensaje)
+                            val result =
+                                chatRepository.enviarMensajeDesdePaciente(destinatario, mensaje)
                             result.onSuccess {
                                 hablarTextoDirecto("Listo, le envié tu mensaje a $destinatario")
                             }.onFailure {
@@ -179,22 +198,25 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                 }
+
                 "crear_recordatorio" -> {
-                    val descripcion = args?.optString("descripcion", "Recordatorio") ?: "Recordatorio"
+                    val descripcion =
+                        args?.optString("descripcion", "Recordatorio") ?: "Recordatorio"
                     val fechaStr = args?.optString("fecha", "") ?: ""
                     val horaStr = args?.optString("hora", "") ?: ""
-                    AppLogger.success("SaraViewModel", "Tool 'crear_recordatorio' invocada: desc='$descripcion', fecha='$fechaStr', hora='$horaStr'")
+                    AppLogger.success(
+                        "SaraViewModel",
+                        "Tool 'crear_recordatorio' invocada: desc='$descripcion', fecha='$fechaStr', hora='$horaStr'"
+                    )
                     ejecutarCreacionRecordatorioDesdeTool(descripcion, fechaStr, horaStr)
                 }
             }
         }
 
-<<<<<<< HEAD
         // Inicializar datos del chat, juegos cognitivos base y observador reactivo de mensajes entrantes
-=======
+
         // Inicializar datos semilla en SQLite (50 pacientes, 50 familiares, 10 recordatorios,
         // 5 juegos y su historial de estimulación) y luego iniciar observadores reactivos
->>>>>>> 9dccaebf287e05786454a6e222a1f42d984d5a85
         viewModelScope.launch {
             chatRepository.seedDefaultDataIfEmpty()
             cognitiveAnalyticsRepository.asegurarJuegosBase()
@@ -214,7 +236,12 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
         voiceInputManager = VoiceInputManager(
             context = application,
             onResultText = { recognizedText ->
-                _uiState.update { it.copy(isListening = false, lastRecognizedText = recognizedText) }
+                _uiState.update {
+                    it.copy(
+                        isListening = false,
+                        lastRecognizedText = recognizedText
+                    )
+                }
                 processUserMessage(recognizedText)
             },
             onErrorCountExceeded = {
@@ -242,7 +269,13 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
             interruptSara()
             return
         }
-        _uiState.update { it.copy(isListening = true, faceState = "LISTENING", errorMessage = null) }
+        _uiState.update {
+            it.copy(
+                isListening = true,
+                faceState = "LISTENING",
+                errorMessage = null
+            )
+        }
         voiceInputManager?.startListening()
     }
 
@@ -257,7 +290,10 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
 
         pendingBiometricBitmap = faceBitmap
         biometricVoiceStep = BiometricVoiceStep.WAITING_CONSENT
-        AppLogger.info("Biometria", "Rostro desconocido detectado en segundo plano. Solicitando autorización por voz...")
+        AppLogger.info(
+            "Biometria",
+            "Rostro desconocido detectado en segundo plano. Solicitando autorización por voz..."
+        )
         hablarTextoDirecto("Hola, veo que tu rostro no está registrado. ¿Me autorizas a guardar tu rostro en mi memoria para poder reconocerte?")
     }
 
@@ -276,7 +312,10 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        AppLogger.warn("BargeIn", "⚡ ¡Interrupción (Barge-In) ejecutada! Cancelando Gemini, silenciando audio y limpiando buffers...")
+        AppLogger.warn(
+            "BargeIn",
+            "⚡ ¡Interrupción (Barge-In) ejecutada! Cancelando Gemini, silenciando audio y limpiando buffers..."
+        )
 
         // 1. Cancelar la conexión de red con Gemini inmediatamente
         streamJob?.cancel()
@@ -378,15 +417,20 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
             when {
                 esAfirmativo && !esNegativo -> {
                     biometricVoiceStep = BiometricVoiceStep.WAITING_NAME
-                    AppLogger.info("Biometria", "Autorización biométrica otorgada por voz. Solicitando nombre...")
+                    AppLogger.info(
+                        "Biometria",
+                        "Autorización biométrica otorgada por voz. Solicitando nombre..."
+                    )
                     hablarTextoDirecto("Muchas gracias. ¿Cómo te llamas para registrarte?")
                 }
+
                 esNegativo -> {
                     biometricVoiceStep = BiometricVoiceStep.NONE
                     pendingBiometricBitmap = null
                     AppLogger.warn("Biometria", "Autorización biométrica rechazada por voz.")
                     hablarTextoDirecto("Comprendo perfectamente, no guardaré ningún dato de tu rostro.")
                 }
+
                 else -> {
                     hablarTextoDirecto("Por favor dime sí o no, ¿me autorizas a registrar tu rostro?")
                 }
@@ -404,7 +448,8 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
                 return
             }
             val nombre = partes.first().replaceFirstChar { it.uppercase() }
-            val apellido = if (partes.size > 1) partes.drop(1).joinToString(" ") { p -> p.replaceFirstChar { it.uppercase() } } else ""
+            val apellido = if (partes.size > 1) partes.drop(1)
+                .joinToString(" ") { p -> p.replaceFirstChar { it.uppercase() } } else ""
             val bitmap = pendingBiometricBitmap
             biometricVoiceStep = BiometricVoiceStep.NONE
             pendingBiometricBitmap = null
@@ -417,10 +462,16 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
                         faceBitmap = bitmap
                     )
                     result.onSuccess {
-                        AppLogger.success("Biometria", "Rostro registrado por voz para '$nombre $apellido'.")
+                        AppLogger.success(
+                            "Biometria",
+                            "Rostro registrado por voz para '$nombre $apellido'."
+                        )
                         hablarTextoDirecto("¡Mucho gusto, $nombre! Tu rostro ya quedó registrado en mi memoria.")
                     }.onFailure { err ->
-                        AppLogger.error("Biometria", "Error registrando rostro por voz: ${err.message}")
+                        AppLogger.error(
+                            "Biometria",
+                            "Error registrando rostro por voz: ${err.message}"
+                        )
                         hablarTextoDirecto("Lo siento $nombre, no pude guardar el registro de tu rostro.")
                     }
                 }
@@ -463,23 +514,28 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
                     ejecutarComandoRecordatorio(userText)
                     return
                 }
+
                 com.sara.robot.navigation.reasoning.JevIntentModule.MUSICA -> {
                     val (accion, query) = parseMusicIntent(userText)
                     ejecutarComandoMultimedia(accion, query)
                     return
                 }
+
                 com.sara.robot.navigation.reasoning.JevIntentModule.MUSICA_PAUSA_QUITAR -> {
                     ejecutarComandoPausaOQuitarMusica(userText)
                     return
                 }
+
                 com.sara.robot.navigation.reasoning.JevIntentModule.CHAT_FAMILIAR -> {
                     ejecutarComandoChat(userText)
                     return
                 }
+
                 com.sara.robot.navigation.reasoning.JevIntentModule.MOVIMIENTO_ROSTRO -> {
                     ejecutarComandoMovimientoOBusqueda(userText)
                     return
                 }
+
                 com.sara.robot.navigation.reasoning.JevIntentModule.ESTIMULACION_COGNITIVA -> {
                     val lower = userText.lowercase()
                     val gameTarget = when {
@@ -490,11 +546,15 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
                         lower.contains("primero") -> com.sara.robot.cognitive.CognitiveGameType.QUE_PASO_PRIMERO
                         else -> null
                     }
-                    AppLogger.success("Estimulacion", "Jev activó Estimulación Cognitiva (juego=${gameTarget?.title ?: "Menú"})")
+                    AppLogger.success(
+                        "Estimulacion",
+                        "Jev activó Estimulación Cognitiva (juego=${gameTarget?.title ?: "Menú"})"
+                    )
                     hablarTextoDirecto("¡Claro que sí! Vamos a ejercitar la mente con los juegos de estimulación cognitiva.")
                     onOpenCognitiveGamesRequested?.invoke(gameTarget)
                     return
                 }
+
                 com.sara.robot.navigation.reasoning.JevIntentModule.CONVERSACION_LIBRE -> {
                     // Continúa abajo hacia Gemini Cloud
                 }
@@ -578,7 +638,10 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
             } catch (e: kotlinx.coroutines.CancellationException) {
-                AppLogger.info("BargeIn", "Streaming cancelado cooperativamente por interrupción del usuario")
+                AppLogger.info(
+                    "BargeIn",
+                    "Streaming cancelado cooperativamente por interrupción del usuario"
+                )
             } catch (e: Exception) {
                 AppLogger.error("Gemini", "Error durante streaming: ${e.message}")
                 val apology = SaraPrompt.MENSAJE_DISCULPA
@@ -653,8 +716,12 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
                     streamJob?.cancel()
                     streamJob = null
 
-                    val searchTarget = if (query.isNotBlank()) query.trim() else "música instrumental relajante"
-                    AppLogger.info("SaraViewModel", "Solicitud de reproducción musical: '$searchTarget'")
+                    val searchTarget =
+                        if (query.isNotBlank()) query.trim() else "música instrumental relajante"
+                    AppLogger.info(
+                        "SaraViewModel",
+                        "Solicitud de reproducción musical: '$searchTarget'"
+                    )
                     val aviso = "Buscando $searchTarget para ti."
                     _uiState.update {
                         it.copy(
@@ -684,9 +751,13 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
                                 faceState = "IDLE"
                             )
                         }
-                        AppLogger.success("SaraViewModel", "Pista lista. Sara pasa a modo silencioso (IDLE) sin escuchar.")
+                        AppLogger.success(
+                            "SaraViewModel",
+                            "Pista lista. Sara pasa a modo silencioso (IDLE) sin escuchar."
+                        )
                     } else {
-                        val fallo = "No pude encontrar la canción $searchTarget en YouTube. Por favor intenta con otro nombre."
+                        val fallo =
+                            "No pude encontrar la canción $searchTarget en YouTube. Por favor intenta con otro nombre."
                         _uiState.update {
                             it.copy(
                                 isThinking = false,
@@ -698,22 +769,46 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
                         textToSpeechManager?.speak(fallo)
                     }
                 }
+
                 "pausar" -> {
                     reproductorManager.pausar()
                     val aviso = "Música pausada."
-                    _uiState.update { it.copy(messages = it.messages + ChatMessage(role = "model", text = aviso)) }
+                    _uiState.update {
+                        it.copy(
+                            messages = it.messages + ChatMessage(
+                                role = "model",
+                                text = aviso
+                            )
+                        )
+                    }
                     textToSpeechManager?.speak(aviso)
                 }
+
                 "reanudar" -> {
                     reproductorManager.reanudar()
                     val aviso = "Reanudando la música."
-                    _uiState.update { it.copy(messages = it.messages + ChatMessage(role = "model", text = aviso)) }
+                    _uiState.update {
+                        it.copy(
+                            messages = it.messages + ChatMessage(
+                                role = "model",
+                                text = aviso
+                            )
+                        )
+                    }
                     textToSpeechManager?.speak(aviso)
                 }
+
                 "detener", "quitar", "apagar" -> {
                     reproductorManager.detener()
                     val aviso = "Música quitada."
-                    _uiState.update { it.copy(messages = it.messages + ChatMessage(role = "model", text = aviso)) }
+                    _uiState.update {
+                        it.copy(
+                            messages = it.messages + ChatMessage(
+                                role = "model",
+                                text = aviso
+                            )
+                        )
+                    }
                     textToSpeechManager?.speak(aviso)
                 }
             }
@@ -728,61 +823,95 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
         val t = text.lowercase().trim()
         val accion = when {
             t.contains("reanud") || t.contains("continu") || t.contains("sigue") -> "reanudar"
-            t.contains("paus") && !t.contains("quit") && !t.contains("deten") && !t.contains("detén") && !t.contains("apag") && !t.contains("sac") -> "pausar"
+            t.contains("paus") && !t.contains("quit") && !t.contains("deten") && !t.contains("detén") && !t.contains(
+                "apag"
+            ) && !t.contains("sac") -> "pausar"
+
             else -> "detener"
         }
-        AppLogger.success("JevOrchestrator", "Módulo MUSICA_PAUSA_QUITAR ejecutando acción='$accion' para: \"$text\"")
+        AppLogger.success(
+            "JevOrchestrator",
+            "Módulo MUSICA_PAUSA_QUITAR ejecutando acción='$accion' para: \"$text\""
+        )
         ejecutarComandoMultimedia(accion, "")
     }
 
     fun isMusicCommand(text: String): Boolean {
         val t = text.lowercase().trim()
         return t.startsWith("pon ") || t.startsWith("reproduce") || t.startsWith("toca ") ||
-                t.contains("música") || t.contains("musica") || t.contains("canción") || t.contains("cancion") ||
-<<<<<<< HEAD
+                t.contains("música") || t.contains("musica") || t.contains("canción") || t.contains(
+            "cancion"
+        ) ||
                 t.contains("pausa") || t.contains("detén") || t.contains("deten") || t.contains("para la música") ||
                 t.contains("quita") || t.contains("quítala") || t.contains("quitala") ||
                 t.contains("apaga la") || t.contains("saca la") || t.contains("silencia")
-=======
-                t.contains("pausa") || t.contains("quita") || t.contains("detén") || t.contains("deten") || t.contains("para la música")
->>>>>>> 9dccaebf287e05786454a6e222a1f42d984d5a85
+        t.contains("pausa") || t.contains("quita") || t.contains("detén") || t.contains("deten") || t.contains(
+            "para la música"
+        )
     }
 
     fun parseMusicIntent(text: String): Pair<String, String> {
         val t = text.lowercase().trim()
-<<<<<<< HEAD
         if (t.contains("pausa")) return "pausar" to ""
         if (
             t.contains("quita") || t.contains("quítala") || t.contains("quitala") ||
-            t.contains("saca la música") || t.contains("saca la musica") || t.contains("sacar la música") || t.contains("sacar la musica") ||
-            t.contains("apaga la música") || t.contains("apaga la musica") || t.contains("apagar la música") || t.contains("apagar la musica") ||
-            t.contains("cierra la música") || t.contains("cierra la musica") || t.contains("corta la música") || t.contains("corta la musica") ||
+            t.contains("saca la música") || t.contains("saca la musica") || t.contains("sacar la música") || t.contains(
+                "sacar la musica"
+            ) ||
+            t.contains("apaga la música") || t.contains("apaga la musica") || t.contains("apagar la música") || t.contains(
+                "apagar la musica"
+            ) ||
+            t.contains("cierra la música") || t.contains("cierra la musica") || t.contains("corta la música") || t.contains(
+                "corta la musica"
+            ) ||
             t.contains("cancela la música") || t.contains("cancela la musica") || t.contains("silencia") ||
             t.contains("ya no quiero música") || t.contains("ya no quiero musica") ||
             t.contains("detén") || t.contains("deten") || t.contains("detener") ||
             t.contains("para la música") || t.contains("para la musica") || t.contains("stop")
         ) return "detener" to ""
         if (t.contains("reanuda") || t.contains("continua") || t.contains("sigue")) return "reanudar" to ""
-=======
         if (t.contains("reanud") || t.contains("continua") || t.contains("continúa") || t.contains("sigue")) return "reanudar" to ""
-        if (t.contains("quita") || t.contains("quítalo") || t.contains("quitalo") || t.contains("quítala") || t.contains("quitala") ||
+        if (t.contains("quita") || t.contains("quítalo") || t.contains("quitalo") || t.contains("quítala") || t.contains(
+                "quitala"
+            ) ||
             t.contains("saca la") || t.contains("sacar la") || t.contains("apaga") || t.contains("corta la") ||
-            t.contains("detén") || t.contains("deten") || t.contains("para la música") || t.contains("para la musica") ||
-            t.contains("parar la") || t.contains("silencia") || t.contains("basta de") || t.contains("deja de tocar") || t.contains("stop")
+            t.contains("detén") || t.contains("deten") || t.contains("para la música") || t.contains(
+                "para la musica"
+            ) ||
+            t.contains("parar la") || t.contains("silencia") || t.contains("basta de") || t.contains(
+                "deja de tocar"
+            ) || t.contains("stop")
         ) {
             return "detener" to ""
         }
         if (t.contains("paus")) return "pausar" to ""
->>>>>>> 9dccaebf287e05786454a6e222a1f42d984d5a85
 
         var query = t
         val prefixes = listOf(
-            "pon música de", "pon musica de", "pon música", "pon musica",
-            "pon una canción de", "pon una cancion de", "pon una canción", "pon una cancion",
-            "pon la canción de", "pon la cancion de", "pon la canción", "pon la cancion",
-            "pon a", "pon",
-            "reproduce a", "reproduce la canción de", "reproduce la cancion de", "reproduce la canción", "reproduce la cancion", "reproduce",
-            "toca música de", "toca musica de", "toca a", "toca"
+            "pon música de",
+            "pon musica de",
+            "pon música",
+            "pon musica",
+            "pon una canción de",
+            "pon una cancion de",
+            "pon una canción",
+            "pon una cancion",
+            "pon la canción de",
+            "pon la cancion de",
+            "pon la canción",
+            "pon la cancion",
+            "pon a",
+            "pon",
+            "reproduce a",
+            "reproduce la canción de",
+            "reproduce la cancion de",
+            "reproduce la canción",
+            "reproduce la cancion",
+            "reproduce",
+            "toca música de",
+            "toca musica de",
+            "toca a",
+            "toca"
         )
         for (prefix in prefixes) {
             if (query.startsWith(prefix)) {
@@ -825,7 +954,10 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
                 val contacto = chatRepository.getContactoById(msg.Contacto_emergencia_id_contacto)
                 val remitenteNombre = contacto?.nombre ?: "tu familiar"
                 val aviso = "Tienes un mensaje nuevo de $remitenteNombre: \"${msg.mensaje}\""
-                AppLogger.success("SaraViewModel", "Mensaje pendiente detectado para el paciente: $aviso")
+                AppLogger.success(
+                    "SaraViewModel",
+                    "Mensaje pendiente detectado para el paciente: $aviso"
+                )
                 hablarTextoDirecto(aviso)
                 chatRepository.marcarMensajeComoLeido(msg.id_chat)
             }
@@ -837,10 +969,15 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
             chatRepository.getMensajesNoLeidosParaPaciente().collect { mensajesNoLeidos ->
                 if (isPatientModeActive) {
                     for (msg in mensajesNoLeidos) {
-                        val contacto = chatRepository.getContactoById(msg.Contacto_emergencia_id_contacto)
+                        val contacto =
+                            chatRepository.getContactoById(msg.Contacto_emergencia_id_contacto)
                         val remitenteNombre = contacto?.nombre ?: "tu familiar"
-                        val aviso = "Tienes un mensaje nuevo de $remitenteNombre: \"${msg.mensaje}\""
-                        AppLogger.success("SaraViewModel", "Mensaje entrante detectado para el paciente: $aviso")
+                        val aviso =
+                            "Tienes un mensaje nuevo de $remitenteNombre: \"${msg.mensaje}\""
+                        AppLogger.success(
+                            "SaraViewModel",
+                            "Mensaje entrante detectado para el paciente: $aviso"
+                        )
                         hablarTextoDirecto(aviso)
                         chatRepository.marcarMensajeComoLeido(msg.id_chat)
                     }
@@ -882,7 +1019,10 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
                 val idx = lower.indexOf(matchedName)
                 val afterName = t.substring(idx + matchedName.length).trim()
                 val cleanedMsg = afterName
-                    .replaceFirst(Regex("^(?i)(que|diciendo que|diciendo|para decirle que|para decirle|:|,)\\s*"), "")
+                    .replaceFirst(
+                        Regex("^(?i)(que|diciendo que|diciendo|para decirle que|para decirle|:|,)\\s*"),
+                        ""
+                    )
                     .trim()
                 if (cleanedMsg.isNotBlank()) {
                     return "${c.nombre} ${c.apellido}" to cleanedMsg
@@ -938,13 +1078,18 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
     fun ejecutarComandoChat(userText: String) {
         val lower = userText.lowercase().trim()
         // Si el usuario pide leer sus mensajes del chat familiar
-        if (lower.contains("leeme") || lower.contains("léeme") || lower.contains("que me escribi") || lower.contains("qué me escribi")) {
+        if (lower.contains("leeme") || lower.contains("léeme") || lower.contains("que me escribi") || lower.contains(
+                "qué me escribi"
+            )
+        ) {
             verificarMensajesNoLeidosPendientes()
             return
         }
 
-<<<<<<< HEAD
-        AppLogger.info("ChatRepo", "Jev activó el Módulo de Chat. Consultando a Gemini para extraer JSON {destinatario, mensaje}...")
+        AppLogger.info(
+            "ChatRepo",
+            "Jev activó el Módulo de Chat. Consultando a Gemini para extraer JSON {destinatario, mensaje}..."
+        )
         _uiState.update { it.copy(isThinking = true, faceState = "THINKING") }
 
         viewModelScope.launch {
@@ -953,14 +1098,16 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
             val nombresDisponibles = contactosActivos.map { it.nombre }
 
             // 2. Llamar a Gemini con el prompt JSON de 2 elementos: {"destinatario": "...", "mensaje": "..."}
-            val geminiJsonPair = geminiRepository.extraerDestinatarioYMensajeChat(userText, nombresDisponibles)
+            val geminiJsonPair =
+                geminiRepository.extraerDestinatarioYMensajeChat(userText, nombresDisponibles)
 
             // 3. Fallback local por si no hay conexión a internet o falla Gemini
-            val extracted = if (geminiJsonPair != null && (geminiJsonPair.first.isNotBlank() || geminiJsonPair.second.isNotBlank())) {
-                geminiJsonPair
-            } else {
-                parseChatIntent(userText)
-            }
+            val extracted =
+                if (geminiJsonPair != null && (geminiJsonPair.first.isNotBlank() || geminiJsonPair.second.isNotBlank())) {
+                    geminiJsonPair
+                } else {
+                    parseChatIntent(userText)
+                }
 
             if (extracted == null || extracted.first.isBlank()) {
                 hablarTextoDirecto("¿A quién deseas enviarle el mensaje y qué te gustaría decirle?")
@@ -976,463 +1123,536 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
             // 4. Buscar al destinatario en la base de datos y enviar el mensaje al chat
             val contactoEncontrado = chatRepository.buscarContactoPorNombre(destinatario)
             if (contactoEncontrado == null) {
-                AppLogger.warn("ChatRepo", "Destinatario '$destinatario' no encontrado en contactos activos de SQLite")
+                AppLogger.warn(
+                    "ChatRepo",
+                    "Destinatario '$destinatario' no encontrado en contactos activos de SQLite"
+                )
                 hablarTextoDirecto("No encontré a $destinatario en tus contactos familiares. Puedes agregarlo en la vista de administrador.")
                 return@launch
             }
 
-            val result = chatRepository.enviarMensajeDesdePaciente(contactoEncontrado.nombre, mensaje)
+            val result =
+                chatRepository.enviarMensajeDesdePaciente(contactoEncontrado.nombre, mensaje)
             result.onSuccess {
-                val respuesta = "Listo, le envié tu mensaje a ${contactoEncontrado.nombre}: \"$mensaje\""
+                val respuesta =
+                    "Listo, le envié tu mensaje a ${contactoEncontrado.nombre}: \"$mensaje\""
                 hablarTextoDirecto(respuesta)
             }.onFailure { err ->
-                AppLogger.error("ChatRepo", "Fallo al enviar mensaje a '${contactoEncontrado.nombre}': ${err.message}")
+                AppLogger.error(
+                    "ChatRepo",
+                    "Fallo al enviar mensaje a '${contactoEncontrado.nombre}': ${err.message}"
+                )
                 hablarTextoDirecto("No pude enviar el mensaje a ${contactoEncontrado.nombre}: ${err.message}")
-=======
-        _uiState.update {
-            it.copy(
-                isThinking = true,
-                faceState = "THINKING",
-                errorMessage = null
-            )
-        }
-
-        viewModelScope.launch {
-            val contactos = chatRepository.getContactosDirecto()
-            val nombresContactos = contactos.map { "${it.nombre} ${it.apellido}" }
-
-            AppLogger.info(
-                "JevOrchestrator",
-                "Jev activó CHAT_FAMILIAR -> Consultando a Gemini API para separar destinatario y mensaje de: \"$userText\""
-            )
-
-            // 1. Extraer destinatario y mensaje mediante la API de Gemini (con fallback local si no hay red/clave)
-            val extraidoPorGemini = geminiRepository.extraerDestinatarioYMensajeChat(userText, nombresContactos)
-            val parsed = extraidoPorGemini ?: parseChatIntent(userText, contactos)
-
-            if (parsed == null) {
-                hablarTextoDirecto("¿A qué familiar deseas enviarle el mensaje y qué te gustaría decirle?")
-                return@launch
-            }
-
-            val (destinatario, mensaje) = parsed
-            AppLogger.success(
-                "SaraViewModel",
-                "Mensaje separado (vía ${if (extraidoPorGemini != null) "Gemini API" else "Parser Local"}): destinatario='$destinatario', mensaje='$mensaje'"
-            )
-
-            val result = chatRepository.enviarMensajeDesdePaciente(destinatario, mensaje)
-            result.onSuccess { msgGuardado ->
-                val contactoReal = chatRepository.getContactoById(msgGuardado.Contacto_emergencia_id_contacto)
-                val nombreMostrar = contactoReal?.let { "${it.nombre} ${it.apellido}" } ?: destinatario
-                val respuesta = "Listo, le envié tu mensaje a $nombreMostrar: \"$mensaje\""
-                hablarTextoDirecto(respuesta)
-            }.onFailure { err ->
-                val avisoError = when (err) {
-                    is NoSuchElementException -> "No encontré a $destinatario en tus contactos familiares. Puedes verificarlo en la vista de administrador."
-                    else -> "No pude enviar el mensaje a $destinatario: ${err.message}"
-                }
-                hablarTextoDirecto(avisoError)
->>>>>>> 9dccaebf287e05786454a6e222a1f42d984d5a85
-            }
-        }
-    }
-
-    //reconocimiento directo de llamados por voz y movimiento con freno automático temporizado >>>
-    private fun esLlamadoParaAvanzar(text: String): Boolean {
-        val t = text.lowercase().trim()
-            .replace("á", "a").replace("é", "e").replace("í", "i")
-            .replace("ó", "o").replace("ú", "u")
-            .replace(Regex("[^a-z0-9\\s]"), "")
-            .replace(Regex("\\s+"), " ")
-        return t == "sara" ||
-                t == "hola sara" ||
-                t == "oye sara" ||
-                t.contains("sara ven") ||
-                t.contains("ven sara") ||
-                t.contains("ven aqui") ||
-                t.contains("ven aca") ||
-                t.contains("ven para aca") ||
-                t.contains("acercate") ||
-                t.contains("avanza") ||
-                t.contains("detente") ||
-                t.contains("frena")
-    }
-
-    /**
-     * Ejecuta comandos de movimiento físico y búsqueda facial orquestados por la Red Neuronal Jev (0 Tokens).
-     */
-    fun ejecutarComandoMovimientoOBusqueda(userText: String) {
-        val lower = userText.lowercase().trim()
-        AppLogger.info("JevOrchestrator", "Ejecutando acción de Movimiento/Búsqueda Facial (0 tokens): \"$userText\"")
-
-        movementJob?.cancel()
-
-        when {
-            lower.contains("deten") || lower.contains("detén") || lower.contains("frena") || 
-               (lower.contains("para") && !lower.contains("para aca") && !lower.contains("para acá")) -> {
-                enviarComando("6")
-                hablarTextoDirecto("Motores detenidos.")
-            }
-            lower.contains("izquierda") -> {
-                hablarTextoDirecto("Girando hacia la izquierda.")
-                movementJob = viewModelScope.launch {
-                    enviarComando("2")
-                    delay(500)
-                    enviarComando("6")
-                }
-            }
-            lower.contains("derecha") -> {
-            hablarTextoDirecto("Girando hacia la derecha.")
-            movementJob = viewModelScope.launch {
-                enviarComando("3")
-                delay(500)
-                enviarComando("6")
-                }
-            }            
-            lower.contains("busca") || lower.contains("encuentra") || lower.contains("donde esta") || lower.contains("dónde está") -> {
-                hablarTextoDirecto("Buscando a la persona.")
-                movementJob = viewModelScope.launch {
-                    enviarComando("2")
-                    delay(600)
-                    enviarComando("6")
-                }
-            }
-            else -> {
-                // Avanzar / acercarse ("ven para acá", "acércate", "camina")
-                hablarTextoDirecto("Enseguida, me estoy acercando hacia ti.")
-                movementJob = viewModelScope.launch {
-                enviarComando("1")
-                delay(3500)
-                enviarComando("6")
+                _uiState.update {
+                    it.copy(
+                        isThinking = true,
+                        faceState = "THINKING",
+                        errorMessage = null
+                    )
                 }
             }
         }
-    }
 
-    fun isClearRemindersCommand(text: String): Boolean {
-        val t = text.lowercase().trim()
-        return (t.contains("elimina") || t.contains("borra") || t.contains("vacía") || t.contains("vacia") || t.contains("limpia")) &&
-                (t.contains("recordatorio") || t.contains("alarma") || t.contains("recordatorios") || t.contains("alarmas")) &&
-                (t.contains("todo") || t.contains("todas"))
-    }
-
-    fun ejecutarLimpiarRecordatorios() {
-        viewModelScope.launch {
-            recordatorioRepository.limpiarTodosLosRecordatorios()
-            hablarTextoDirecto("Listo, he eliminado todos los recordatorios de la base de datos y del buffer para tus testeos.")
-        }
-    }
-
-    fun isReminderCommand(text: String): Boolean {
-        val t = text.lowercase().trim()
-        return t.contains("recuérdame") || t.contains("recuerdame") ||
-                t.contains("recuérdale") || t.contains("recuerdale") ||
-                t.contains("recuerda") || t.contains("recordar") ||
-                t.contains("recordatorio") || t.contains("alarma") ||
-                t.contains("avísame") || t.contains("avisame") ||
-                t.contains("avísale") || t.contains("avisale") ||
-                t.contains("despiértame") || t.contains("despiertame")
-    }
-
-    fun parseReminderIntent(text: String): Pair<String, LocalDateTime>? {
-        val t = text.lowercase().trim()
-        val now = LocalDateTime.now()
-
-        var targetDate = now.toLocalDate()
-        if (t.contains("pasado mañana") || t.contains("pasado manana")) {
-            targetDate = targetDate.plusDays(2)
-        } else if (t.contains("mañana") || t.contains("manana")) {
-            targetDate = targetDate.plusDays(1)
-        }
-
-        val wordsToNumbers = mapOf(
-            "un" to 1, "una" to 1, "uno" to 1, "dos" to 2, "tres" to 3, "cuatro" to 4, "cinco" to 5,
-            "seis" to 6, "siete" to 7, "ocho" to 8, "nueve" to 9, "diez" to 10,
-            "once" to 11, "doce" to 12, "quince" to 15, "veinte" to 20, "treinta" to 30
-        )
-
-        var targetTime: LocalTime? = null
-
-        // 1. Tiempos relativos (minutos, segundos, horas)
-        val regexMin = Regex("en (\\d+|un|una|uno|dos|tres|cuatro|cinco|diez|quince|veinte|treinta) (?:minutos?|min)")
-        val matchMin = regexMin.find(t)
-        if (matchMin != null) {
-            val token = matchMin.groupValues[1]
-            val mins = token.toLongOrNull() ?: wordsToNumbers[token]?.toLong() ?: 5L
-            return extractReminderDescription(text) to now.plusMinutes(mins).withNano(0)
-        }
-
-        val regexSec = Regex("en (\\d+|un|una|uno|dos|tres|cuatro|cinco|diez|quince|veinte|treinta) (?:segundos?|seg)")
-        val matchSec = regexSec.find(t)
-        if (matchSec != null) {
-            val token = matchSec.groupValues[1]
-            val secs = token.toLongOrNull() ?: wordsToNumbers[token]?.toLong() ?: 30L
-            return extractReminderDescription(text) to now.plusSeconds(secs).withNano(0)
-        }
-
-        if (t.contains("en media hora")) {
-            return extractReminderDescription(text) to now.plusMinutes(30).withNano(0)
-        }
-        if (t.contains("en un cuarto de hora")) {
-            return extractReminderDescription(text) to now.plusMinutes(15).withNano(0)
-        }
-
-        val regexHour = Regex("en (\\d+|un|una|dos|tres) (?:horas?|h)")
-        val matchHour = regexHour.find(t)
-        if (matchHour != null) {
-            val token = matchHour.groupValues[1]
-            val hours = token.toLongOrNull() ?: wordsToNumbers[token]?.toLong() ?: 1L
-            return extractReminderDescription(text) to now.plusHours(hours).withNano(0)
-        }
-
-        // 2. Horas en formato digital (ej. 15:30, 08:00, 3:45)
-        val regexDigitalTime = Regex("(?:a|para|de)?\\s*(?:las?)?\\s*(\\d{1,2})[:.](\\d{2})")
-        val matchDigital = regexDigitalTime.find(t)
-        if (matchDigital != null) {
-            var h = matchDigital.groupValues[1].toIntOrNull() ?: 0
-            val m = matchDigital.groupValues[2].toIntOrNull() ?: 0
-
-            val isManana = t.contains("de la mañana") || t.contains("de la manana") || t.contains("am") || t.contains("a.m.")
-            val isTarde = t.contains("de la tarde") || t.contains("pm") || t.contains("p.m.")
-            val isNoche = t.contains("de la noche")
-
-            if ((isTarde || isNoche) && h < 12) {
-                h += 12
-            } else if (!isManana && h < 12) {
-                // Adaptación inteligente al horario actual
-                if (h + 12 > now.hour || (h + 12 == now.hour && m > now.minute)) {
-                    h += 12
-                }
+            }
+            //reconocimiento directo de llamados por voz y movimiento con freno automático temporizado >>>
+            private fun esLlamadoParaAvanzar(text: String): Boolean {
+                val t = text.lowercase().trim()
+                    .replace("á", "a").replace("é", "e").replace("í", "i")
+                    .replace("ó", "o").replace("ú", "u")
+                    .replace(Regex("[^a-z0-9\\s]"), "")
+                    .replace(Regex("\\s+"), " ")
+                return t == "sara" ||
+                        t == "hola sara" ||
+                        t == "oye sara" ||
+                        t.contains("sara ven") ||
+                        t.contains("ven sara") ||
+                        t.contains("ven aqui") ||
+                        t.contains("ven aca") ||
+                        t.contains("ven para aca") ||
+                        t.contains("acercate") ||
+                        t.contains("avanza") ||
+                        t.contains("detente") ||
+                        t.contains("frena")
             }
 
-            targetTime = LocalTime.of(h.coerceIn(0, 23), m.coerceIn(0, 59))
-        }
+            /**
+             * Ejecuta comandos de movimiento físico y búsqueda facial orquestados por la Red Neuronal Jev (0 Tokens).
+             */
+            fun ejecutarComandoMovimientoOBusqueda(userText: String) {
+                val lower = userText.lowercase().trim()
+                AppLogger.info(
+                    "JevOrchestrator",
+                    "Ejecutando acción de Movimiento/Búsqueda Facial (0 tokens): \"$userText\""
+                )
 
-        // 3. Horas coloquiales (ej. "a las tres", "para las 4 y media", "tipo 5")
-        if (targetTime == null) {
-            val regexHoraColoquial = Regex("(?:a|para|de|hacia)?\\s*(?:las?|la)?\\s*(\\d{1,2}|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)")
-            val matchColoquial = regexHoraColoquial.find(t)
-            if (matchColoquial != null) {
-                val hourToken = matchColoquial.groupValues[1]
-                var rawHour = hourToken.toIntOrNull() ?: wordsToNumbers[hourToken] ?: 12
+                movementJob?.cancel()
 
-                var minute = 0
-                if (t.contains("y media")) minute = 30
-                if (t.contains("y cuarto")) minute = 15
+                when {
+                    lower.contains("deten") || lower.contains("detén") || lower.contains("frena") ||
+                            (lower.contains("para") && !lower.contains("para aca") && !lower.contains(
+                                "para acá"
+                            )) -> {
+                        enviarComando("6")
+                        hablarTextoDirecto("Motores detenidos.")
+                    }
 
-                val regexConMin = Regex("con (\\d{1,2})")
-                val matchCon = regexConMin.find(t)
-                if (matchCon != null) {
-                    minute = matchCon.groupValues[1].toIntOrNull() ?: minute
-                }
+                    lower.contains("izquierda") -> {
+                        hablarTextoDirecto("Girando hacia la izquierda.")
+                        movementJob = viewModelScope.launch {
+                            enviarComando("2")
+                            delay(500)
+                            enviarComando("6")
+                        }
+                    }
 
-                val isTarde = t.contains("de la tarde") || t.contains("pm") || t.contains("p.m.")
-                val isNoche = t.contains("de la noche")
-                val isManana = t.contains("de la mañana") || t.contains("de la manana") || t.contains("am") || t.contains("a.m.")
+                    lower.contains("derecha") -> {
+                        hablarTextoDirecto("Girando hacia la derecha.")
+                        movementJob = viewModelScope.launch {
+                            enviarComando("3")
+                            delay(500)
+                            enviarComando("6")
+                        }
+                    }
 
-                if ((isTarde || isNoche) && rawHour < 12) {
-                    rawHour += 12
-                } else if (!isManana && rawHour < 12) {
-                    // Si rawHour + 12 está todavía por delante en el día de hoy, asumimos hoy en la tarde/noche
-                    if (rawHour + 12 > now.hour || (rawHour + 12 == now.hour && minute > now.minute)) {
-                        rawHour += 12
-                    } else if (rawHour <= 7 && now.hour >= 11) {
-                        rawHour += 12
+                    lower.contains("busca") || lower.contains("encuentra") || lower.contains("donde esta") || lower.contains(
+                        "dónde está"
+                    ) -> {
+                        hablarTextoDirecto("Buscando a la persona.")
+                        movementJob = viewModelScope.launch {
+                            enviarComando("2")
+                            delay(600)
+                            enviarComando("6")
+                        }
+                    }
+
+                    else -> {
+                        // Avanzar / acercarse ("ven para acá", "acércate", "camina")
+                        hablarTextoDirecto("Enseguida, me estoy acercando hacia ti.")
+                        movementJob = viewModelScope.launch {
+                            enviarComando("1")
+                            delay(3500)
+                            enviarComando("6")
+                        }
                     }
                 }
-
-                targetTime = LocalTime.of(rawHour.coerceIn(0, 23), minute.coerceIn(0, 59))
-            }
-        }
-
-        if (targetTime == null) return null
-
-        var targetDateTime = LocalDateTime.of(targetDate, targetTime).withSecond(0).withNano(0)
-        // Si no especificó día y la hora calculada ya pasó hoy, se programa para mañana automáticamente
-        if (!t.contains("hoy") && !t.contains("mañana") && !t.contains("manana") && targetDateTime.isBefore(now)) {
-            targetDateTime = targetDateTime.plusDays(1)
-        }
-
-        val desc = extractReminderDescription(text)
-        return desc to targetDateTime
-    }
-
-    fun extractReminderDescription(original: String): String {
-        var clean = original
-        val removePatterns = listOf(
-            Regex("(?i)sara[, ]*"),
-            Regex("(?i)por favor[, ]*"),
-            Regex("(?i)recuérdame( que| de| para)?"),
-            Regex("(?i)recuerdame( que| de| para)?"),
-            Regex("(?i)recuérdale( que| de| para)?"),
-            Regex("(?i)recuerdale( que| de| para)?"),
-            Regex("(?i)recuerda( que| de| para)?"),
-            Regex("(?i)(crea|crear|pon|poner|anota|anotar|agrega|agregar) un recordatorio( que| de| para)?"),
-            Regex("(?i)(pon|crea|poner|crear) una alarma( que| de| para)?"),
-            Regex("(?i)avísame( que| de| para)?"),
-            Regex("(?i)avisame( que| de| para)?"),
-            Regex("(?i)no se me puede olvidar"),
-            Regex("(?i)acuerdate que( mas rato)?"),
-            Regex("(?i)acuérdate que( más rato)?"),
-            Regex("(?i)tengo que"),
-            Regex("(?i)me toca"),
-            Regex("(?i)debo"),
-            Regex("(?i)(?:a|para|de)?\\s*(?:las?)?\\s*\\d{1,2}[:.]\\d{2}"),
-            Regex("(?i)(?:a|para|de)?\\s*(?:las?|la)?\\s*(\\d{1,2}|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)(?: y media| y cuarto| con \\d{1,2})?"),
-            Regex("(?i)de la (tarde|noche|mañana|manana)"),
-            Regex("(?i)en (\\d+|un|una|uno|dos|tres|cuatro|cinco|diez|quince|veinte|treinta) (?:minutos?|segundos?|horas?)"),
-            Regex("(?i)en media hora"),
-            Regex("(?i)en un cuarto de hora"),
-            Regex("(?i)pasado mañana"),
-            Regex("(?i)pasado manana"),
-            Regex("(?i)mañana"),
-            Regex("(?i)manana"),
-            Regex("(?i)hoy")
-        )
-
-        for (p in removePatterns) {
-            clean = clean.replace(p, " ")
-        }
-
-        clean = clean.trim().removePrefix("de ").removePrefix("que ").removePrefix("para ").removePrefix(":").trim()
-        clean = clean.replace(Regex("\\s+"), " ")
-
-        return if (clean.isNotBlank()) clean else "Recordatorio médico"
-    }
-
-    fun ejecutarComandoRecordatorio(userText: String) {
-        // Si la frase detectada corresponde en realidad al envío de un mensaje a un familiar
-        // (ej. "avísale a Claudia que...", "recuérdale a Pedro que...", "mándale un mensaje..."),
-        // redirigir al flujo de Chat Familiar con extracción por Gemini.
-        if (isChatCommand(userText)) {
-            AppLogger.info("JevOrchestrator", "Frase con intención de mensaje familiar detectada en RECORDATORIO -> Redirigiendo a Chat Familiar + Gemini")
-            ejecutarComandoChat(userText)
-            return
-        }
-
-        // Estructura de Log Requerida - Paso 1: Recordatorio recibido
-        AppLogger.info("Recordatorio", "Recordatorio recibido: \"$userText\"")
-
-        val parsed = parseReminderIntent(userText)
-        if (parsed == null) {
-            val t = userText.lowercase().trim()
-            val hasTimeClues = t.contains(" a ") || t.contains(" para ") || t.contains(" en ") ||
-                    t.any { it.isDigit() } || t.contains("hora") || t.contains("minuto")
-
-            if (!hasTimeClues) {
-                val desc = extractReminderDescription(userText)
-                hablarTextoDirecto("¿Para qué hora o en cuántos minutos deseas tu recordatorio de $desc?")
-                return
             }
 
-            AppLogger.info("Recordatorio", "Comando de recordatorio complejo, procesando con Gemini Function Calling...")
-            val updatedMessages = _uiState.value.messages +
-                    ChatMessage(role = "user", text = userText) +
-                    ChatMessage(role = "model", text = "")
-            _uiState.update { it.copy(messages = updatedMessages, isThinking = true, faceState = "THINKING") }
-            synchronized(spokenSentences) { spokenSentences.clear() }
-            sentenceBuffer.clear()
-            utteranceCounter = 0
-            val historyPairs = updatedMessages.dropLast(2).takeLast(6).map { Pair(it.role, it.text) }
+            fun isClearRemindersCommand(text: String): Boolean {
+                val t = text.lowercase().trim()
+                return (t.contains("elimina") || t.contains("borra") || t.contains("vacía") || t.contains(
+                    "vacia"
+                ) || t.contains("limpia")) &&
+                        (t.contains("recordatorio") || t.contains("alarma") || t.contains("recordatorios") || t.contains(
+                            "alarmas"
+                        )) &&
+                        (t.contains("todo") || t.contains("todas"))
+            }
 
-            streamJob = viewModelScope.launch {
-                try {
-                    geminiRepository.streamMessage(historyPairs, userText).collect { chunk ->
-                        sentenceBuffer.append(chunk)
-                        val sentences = extractSentences(sentenceBuffer)
-                        for (sentence in sentences) {
-                            val clean = TextUtils.stripMarkdown(sentence).trim()
-                            if (clean.isNotEmpty()) {
-                                utteranceCounter++
-                                val utteranceId = "SARA_STREAM_$utteranceCounter"
-                                _uiState.update { it.copy(isThinking = false, isSpeaking = true, faceState = "SPEAKING") }
-                                voiceInputManager?.isSaraSpeaking = true
-                                textToSpeechManager?.speakSentence(clean, utteranceId)
+            fun ejecutarLimpiarRecordatorios() {
+                viewModelScope.launch {
+                    recordatorioRepository.limpiarTodosLosRecordatorios()
+                    hablarTextoDirecto("Listo, he eliminado todos los recordatorios de la base de datos y del buffer para tus testeos.")
+                }
+            }
+
+            fun isReminderCommand(text: String): Boolean {
+                val t = text.lowercase().trim()
+                return t.contains("recuérdame") || t.contains("recuerdame") ||
+                        t.contains("recuérdale") || t.contains("recuerdale") ||
+                        t.contains("recuerda") || t.contains("recordar") ||
+                        t.contains("recordatorio") || t.contains("alarma") ||
+                        t.contains("avísame") || t.contains("avisame") ||
+                        t.contains("avísale") || t.contains("avisale") ||
+                        t.contains("despiértame") || t.contains("despiertame")
+            }
+
+            fun parseReminderIntent(text: String): Pair<String, LocalDateTime>? {
+                val t = text.lowercase().trim()
+                val now = LocalDateTime.now()
+
+                var targetDate = now.toLocalDate()
+                if (t.contains("pasado mañana") || t.contains("pasado manana")) {
+                    targetDate = targetDate.plusDays(2)
+                } else if (t.contains("mañana") || t.contains("manana")) {
+                    targetDate = targetDate.plusDays(1)
+                }
+
+                val wordsToNumbers = mapOf(
+                    "un" to 1,
+                    "una" to 1,
+                    "uno" to 1,
+                    "dos" to 2,
+                    "tres" to 3,
+                    "cuatro" to 4,
+                    "cinco" to 5,
+                    "seis" to 6,
+                    "siete" to 7,
+                    "ocho" to 8,
+                    "nueve" to 9,
+                    "diez" to 10,
+                    "once" to 11,
+                    "doce" to 12,
+                    "quince" to 15,
+                    "veinte" to 20,
+                    "treinta" to 30
+                )
+
+                var targetTime: LocalTime? = null
+
+                // 1. Tiempos relativos (minutos, segundos, horas)
+                val regexMin =
+                    Regex("en (\\d+|un|una|uno|dos|tres|cuatro|cinco|diez|quince|veinte|treinta) (?:minutos?|min)")
+                val matchMin = regexMin.find(t)
+                if (matchMin != null) {
+                    val token = matchMin.groupValues[1]
+                    val mins = token.toLongOrNull() ?: wordsToNumbers[token]?.toLong() ?: 5L
+                    return extractReminderDescription(text) to now.plusMinutes(mins).withNano(0)
+                }
+
+                val regexSec =
+                    Regex("en (\\d+|un|una|uno|dos|tres|cuatro|cinco|diez|quince|veinte|treinta) (?:segundos?|seg)")
+                val matchSec = regexSec.find(t)
+                if (matchSec != null) {
+                    val token = matchSec.groupValues[1]
+                    val secs = token.toLongOrNull() ?: wordsToNumbers[token]?.toLong() ?: 30L
+                    return extractReminderDescription(text) to now.plusSeconds(secs).withNano(0)
+                }
+
+                if (t.contains("en media hora")) {
+                    return extractReminderDescription(text) to now.plusMinutes(30).withNano(0)
+                }
+                if (t.contains("en un cuarto de hora")) {
+                    return extractReminderDescription(text) to now.plusMinutes(15).withNano(0)
+                }
+
+                val regexHour = Regex("en (\\d+|un|una|dos|tres) (?:horas?|h)")
+                val matchHour = regexHour.find(t)
+                if (matchHour != null) {
+                    val token = matchHour.groupValues[1]
+                    val hours = token.toLongOrNull() ?: wordsToNumbers[token]?.toLong() ?: 1L
+                    return extractReminderDescription(text) to now.plusHours(hours).withNano(0)
+                }
+
+                // 2. Horas en formato digital (ej. 15:30, 08:00, 3:45)
+                val regexDigitalTime =
+                    Regex("(?:a|para|de)?\\s*(?:las?)?\\s*(\\d{1,2})[:.](\\d{2})")
+                val matchDigital = regexDigitalTime.find(t)
+                if (matchDigital != null) {
+                    var h = matchDigital.groupValues[1].toIntOrNull() ?: 0
+                    val m = matchDigital.groupValues[2].toIntOrNull() ?: 0
+
+                    val isManana =
+                        t.contains("de la mañana") || t.contains("de la manana") || t.contains("am") || t.contains(
+                            "a.m."
+                        )
+                    val isTarde =
+                        t.contains("de la tarde") || t.contains("pm") || t.contains("p.m.")
+                    val isNoche = t.contains("de la noche")
+
+                    if ((isTarde || isNoche) && h < 12) {
+                        h += 12
+                    } else if (!isManana && h < 12) {
+                        // Adaptación inteligente al horario actual
+                        if (h + 12 > now.hour || (h + 12 == now.hour && m > now.minute)) {
+                            h += 12
+                        }
+                    }
+
+                    targetTime = LocalTime.of(h.coerceIn(0, 23), m.coerceIn(0, 59))
+                }
+
+                // 3. Horas coloquiales (ej. "a las tres", "para las 4 y media", "tipo 5")
+                if (targetTime == null) {
+                    val regexHoraColoquial =
+                        Regex("(?:a|para|de|hacia)?\\s*(?:las?|la)?\\s*(\\d{1,2}|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)")
+                    val matchColoquial = regexHoraColoquial.find(t)
+                    if (matchColoquial != null) {
+                        val hourToken = matchColoquial.groupValues[1]
+                        var rawHour = hourToken.toIntOrNull() ?: wordsToNumbers[hourToken] ?: 12
+
+                        var minute = 0
+                        if (t.contains("y media")) minute = 30
+                        if (t.contains("y cuarto")) minute = 15
+
+                        val regexConMin = Regex("con (\\d{1,2})")
+                        val matchCon = regexConMin.find(t)
+                        if (matchCon != null) {
+                            minute = matchCon.groupValues[1].toIntOrNull() ?: minute
+                        }
+
+                        val isTarde =
+                            t.contains("de la tarde") || t.contains("pm") || t.contains("p.m.")
+                        val isNoche = t.contains("de la noche")
+                        val isManana =
+                            t.contains("de la mañana") || t.contains("de la manana") || t.contains("am") || t.contains(
+                                "a.m."
+                            )
+
+                        if ((isTarde || isNoche) && rawHour < 12) {
+                            rawHour += 12
+                        } else if (!isManana && rawHour < 12) {
+                            // Si rawHour + 12 está todavía por delante en el día de hoy, asumimos hoy en la tarde/noche
+                            if (rawHour + 12 > now.hour || (rawHour + 12 == now.hour && minute > now.minute)) {
+                                rawHour += 12
+                            } else if (rawHour <= 7 && now.hour >= 11) {
+                                rawHour += 12
                             }
                         }
+
+                        targetTime = LocalTime.of(rawHour.coerceIn(0, 23), minute.coerceIn(0, 59))
                     }
-                    val remaining = sentenceBuffer.toString().trim()
-                    if (remaining.isNotEmpty()) {
-                        val clean = TextUtils.stripMarkdown(remaining).trim()
-                        if (clean.isNotEmpty()) {
-                            utteranceCounter++
-                            val utteranceId = "SARA_STREAM_$utteranceCounter"
-                            _uiState.update { it.copy(isThinking = false, isSpeaking = true, faceState = "SPEAKING") }
-                            voiceInputManager?.isSaraSpeaking = true
-                            textToSpeechManager?.speakSentence(clean, utteranceId)
+                }
+
+                if (targetTime == null) return null
+
+                var targetDateTime =
+                    LocalDateTime.of(targetDate, targetTime).withSecond(0).withNano(0)
+                // Si no especificó día y la hora calculada ya pasó hoy, se programa para mañana automáticamente
+                if (!t.contains("hoy") && !t.contains("mañana") && !t.contains("manana") && targetDateTime.isBefore(
+                        now
+                    )
+                ) {
+                    targetDateTime = targetDateTime.plusDays(1)
+                }
+
+                val desc = extractReminderDescription(text)
+                return desc to targetDateTime
+            }
+
+            fun extractReminderDescription(original: String): String {
+                var clean = original
+                val removePatterns = listOf(
+                    Regex("(?i)sara[, ]*"),
+                    Regex("(?i)por favor[, ]*"),
+                    Regex("(?i)recuérdame( que| de| para)?"),
+                    Regex("(?i)recuerdame( que| de| para)?"),
+                    Regex("(?i)recuérdale( que| de| para)?"),
+                    Regex("(?i)recuerdale( que| de| para)?"),
+                    Regex("(?i)recuerda( que| de| para)?"),
+                    Regex("(?i)(crea|crear|pon|poner|anota|anotar|agrega|agregar) un recordatorio( que| de| para)?"),
+                    Regex("(?i)(pon|crea|poner|crear) una alarma( que| de| para)?"),
+                    Regex("(?i)avísame( que| de| para)?"),
+                    Regex("(?i)avisame( que| de| para)?"),
+                    Regex("(?i)no se me puede olvidar"),
+                    Regex("(?i)acuerdate que( mas rato)?"),
+                    Regex("(?i)acuérdate que( más rato)?"),
+                    Regex("(?i)tengo que"),
+                    Regex("(?i)me toca"),
+                    Regex("(?i)debo"),
+                    Regex("(?i)(?:a|para|de)?\\s*(?:las?)?\\s*\\d{1,2}[:.]\\d{2}"),
+                    Regex("(?i)(?:a|para|de)?\\s*(?:las?|la)?\\s*(\\d{1,2}|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)(?: y media| y cuarto| con \\d{1,2})?"),
+                    Regex("(?i)de la (tarde|noche|mañana|manana)"),
+                    Regex("(?i)en (\\d+|un|una|uno|dos|tres|cuatro|cinco|diez|quince|veinte|treinta) (?:minutos?|segundos?|horas?)"),
+                    Regex("(?i)en media hora"),
+                    Regex("(?i)en un cuarto de hora"),
+                    Regex("(?i)pasado mañana"),
+                    Regex("(?i)pasado manana"),
+                    Regex("(?i)mañana"),
+                    Regex("(?i)manana"),
+                    Regex("(?i)hoy")
+                )
+
+                for (p in removePatterns) {
+                    clean = clean.replace(p, " ")
+                }
+
+                clean = clean.trim().removePrefix("de ").removePrefix("que ").removePrefix("para ")
+                    .removePrefix(":").trim()
+                clean = clean.replace(Regex("\\s+"), " ")
+
+                return if (clean.isNotBlank()) clean else "Recordatorio médico"
+            }
+
+            fun ejecutarComandoRecordatorio(userText: String) {
+                // Si la frase detectada corresponde en realidad al envío de un mensaje a un familiar
+                // (ej. "avísale a Claudia que...", "recuérdale a Pedro que...", "mándale un mensaje..."),
+                // redirigir al flujo de Chat Familiar con extracción por Gemini.
+                if (isChatCommand(userText)) {
+                    AppLogger.info(
+                        "JevOrchestrator",
+                        "Frase con intención de mensaje familiar detectada en RECORDATORIO -> Redirigiendo a Chat Familiar + Gemini"
+                    )
+                    ejecutarComandoChat(userText)
+                    return
+                }
+
+                // Estructura de Log Requerida - Paso 1: Recordatorio recibido
+                AppLogger.info("Recordatorio", "Recordatorio recibido: \"$userText\"")
+
+                val parsed = parseReminderIntent(userText)
+                if (parsed == null) {
+                    val t = userText.lowercase().trim()
+                    val hasTimeClues =
+                        t.contains(" a ") || t.contains(" para ") || t.contains(" en ") ||
+                                t.any { it.isDigit() } || t.contains("hora") || t.contains("minuto")
+
+                    if (!hasTimeClues) {
+                        val desc = extractReminderDescription(userText)
+                        hablarTextoDirecto("¿Para qué hora o en cuántos minutos deseas tu recordatorio de $desc?")
+                        return
+                    }
+
+                    AppLogger.info(
+                        "Recordatorio",
+                        "Comando de recordatorio complejo, procesando con Gemini Function Calling..."
+                    )
+                    val updatedMessages = _uiState.value.messages +
+                            ChatMessage(role = "user", text = userText) +
+                            ChatMessage(role = "model", text = "")
+                    _uiState.update {
+                        it.copy(
+                            messages = updatedMessages,
+                            isThinking = true,
+                            faceState = "THINKING"
+                        )
+                    }
+                    synchronized(spokenSentences) { spokenSentences.clear() }
+                    sentenceBuffer.clear()
+                    utteranceCounter = 0
+                    val historyPairs =
+                        updatedMessages.dropLast(2).takeLast(6).map { Pair(it.role, it.text) }
+
+                    streamJob = viewModelScope.launch {
+                        try {
+                            geminiRepository.streamMessage(historyPairs, userText)
+                                .collect { chunk ->
+                                    sentenceBuffer.append(chunk)
+                                    val sentences = extractSentences(sentenceBuffer)
+                                    for (sentence in sentences) {
+                                        val clean = TextUtils.stripMarkdown(sentence).trim()
+                                        if (clean.isNotEmpty()) {
+                                            utteranceCounter++
+                                            val utteranceId = "SARA_STREAM_$utteranceCounter"
+                                            _uiState.update {
+                                                it.copy(
+                                                    isThinking = false,
+                                                    isSpeaking = true,
+                                                    faceState = "SPEAKING"
+                                                )
+                                            }
+                                            voiceInputManager?.isSaraSpeaking = true
+                                            textToSpeechManager?.speakSentence(clean, utteranceId)
+                                        }
+                                    }
+                                }
+                            val remaining = sentenceBuffer.toString().trim()
+                            if (remaining.isNotEmpty()) {
+                                val clean = TextUtils.stripMarkdown(remaining).trim()
+                                if (clean.isNotEmpty()) {
+                                    utteranceCounter++
+                                    val utteranceId = "SARA_STREAM_$utteranceCounter"
+                                    _uiState.update {
+                                        it.copy(
+                                            isThinking = false,
+                                            isSpeaking = true,
+                                            faceState = "SPEAKING"
+                                        )
+                                    }
+                                    voiceInputManager?.isSaraSpeaking = true
+                                    textToSpeechManager?.speakSentence(clean, utteranceId)
+                                }
+                                sentenceBuffer.clear()
+                            }
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            AppLogger.info("BargeIn", "Streaming cancelado")
+                        } catch (e: Exception) {
+                            AppLogger.error(
+                                "Recordatorio",
+                                "Error durante streaming de recordatorio: ${e.message}"
+                            )
+                        } finally {
+                            streamJob = null
                         }
-                        sentenceBuffer.clear()
                     }
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    AppLogger.info("BargeIn", "Streaming cancelado")
-                } catch (e: Exception) {
-                    AppLogger.error("Recordatorio", "Error durante streaming de recordatorio: ${e.message}")
-                } finally {
-                    streamJob = null
+                    return
+                }
+
+                val (descripcion, fechaHora) = parsed
+                AppLogger.info(
+                    "Recordatorio",
+                    "Hora y descripción interpretadas con éxito: '$descripcion' para $fechaHora"
+                )
+
+                viewModelScope.launch {
+                    val result =
+                        recordatorioRepository.crearYGuardarRecordatorio(descripcion, fechaHora)
+                    result.onSuccess {
+                        val horaFmt = fechaHora.format(DateTimeFormatter.ofPattern("HH:mm"))
+                        val diaDesc =
+                            if (fechaHora.toLocalDate() == LocalDate.now()) "hoy" else "mañana"
+                        val confirmacion =
+                            "Listo, he guardado tu recordatorio para $diaDesc a las $horaFmt: \"$descripcion\""
+                        hablarTextoDirecto(confirmacion)
+                    }.onFailure { err ->
+                        AppLogger.error(
+                            "Recordatorio",
+                            "Error al guardar recordatorio: ${err.message}"
+                        )
+                        hablarTextoDirecto("No pude guardar el recordatorio: ${err.message}")
+                    }
                 }
             }
-            return
-        }
 
-        val (descripcion, fechaHora) = parsed
-        AppLogger.info("Recordatorio", "Hora y descripción interpretadas con éxito: '$descripcion' para $fechaHora")
+            fun ejecutarCreacionRecordatorioDesdeTool(
+                descripcion: String,
+                fechaStr: String,
+                horaStr: String
+            ) {
+                // Estructura de Log Requerida - Paso 1: Recordatorio recibido (desde Tool)
+                AppLogger.info(
+                    "Recordatorio",
+                    "Recordatorio recibido (vía Gemini Tool): '$descripcion' para $fechaStr $horaStr"
+                )
 
-        viewModelScope.launch {
-            val result = recordatorioRepository.crearYGuardarRecordatorio(descripcion, fechaHora)
-            result.onSuccess {
-                val horaFmt = fechaHora.format(DateTimeFormatter.ofPattern("HH:mm"))
-                val diaDesc = if (fechaHora.toLocalDate() == LocalDate.now()) "hoy" else "mañana"
-                val confirmacion = "Listo, he guardado tu recordatorio para $diaDesc a las $horaFmt: \"$descripcion\""
-                hablarTextoDirecto(confirmacion)
-            }.onFailure { err ->
-                AppLogger.error("Recordatorio", "Error al guardar recordatorio: ${err.message}")
-                hablarTextoDirecto("No pude guardar el recordatorio: ${err.message}")
-            }
-        }
-    }
+                viewModelScope.launch {
+                    val hoy = LocalDate.now()
+                    val fecha = if (fechaStr.isNotBlank()) {
+                        try {
+                            LocalDate.parse(fechaStr.trim(), DateTimeFormatter.ISO_LOCAL_DATE)
+                        } catch (_: Exception) {
+                            hoy
+                        }
+                    } else hoy
 
-    fun ejecutarCreacionRecordatorioDesdeTool(descripcion: String, fechaStr: String, horaStr: String) {
-        // Estructura de Log Requerida - Paso 1: Recordatorio recibido (desde Tool)
-        AppLogger.info("Recordatorio", "Recordatorio recibido (vía Gemini Tool): '$descripcion' para $fechaStr $horaStr")
+                    val hora = if (horaStr.isNotBlank()) {
+                        try {
+                            val cleanHora =
+                                if (horaStr.contains(":")) horaStr.trim() else "${horaStr.trim()}:00"
+                            LocalTime.parse(cleanHora, DateTimeFormatter.ofPattern("H:m"))
+                        } catch (_: Exception) {
+                            LocalTime.now().plusMinutes(10)
+                        }
+                    } else LocalTime.now().plusMinutes(10)
 
-        viewModelScope.launch {
-            val hoy = LocalDate.now()
-            val fecha = if (fechaStr.isNotBlank()) {
-                try {
-                    LocalDate.parse(fechaStr.trim(), DateTimeFormatter.ISO_LOCAL_DATE)
-                } catch (_: Exception) { hoy }
-            } else hoy
-
-            val hora = if (horaStr.isNotBlank()) {
-                try {
-                    val cleanHora = if (horaStr.contains(":")) horaStr.trim() else "${horaStr.trim()}:00"
-                    LocalTime.parse(cleanHora, DateTimeFormatter.ofPattern("H:m"))
-                } catch (_: Exception) {
-                    LocalTime.now().plusMinutes(10)
+                    val fechaHora = LocalDateTime.of(fecha, hora)
+                    val result =
+                        recordatorioRepository.crearYGuardarRecordatorio(descripcion, fechaHora)
+                    result.onSuccess {
+                        val horaFmt = fechaHora.format(DateTimeFormatter.ofPattern("HH:mm"))
+                        val diaDesc = if (fecha == hoy) "hoy" else "el ${
+                            fecha.format(
+                                DateTimeFormatter.ofPattern("dd/MM")
+                            )
+                        }"
+                        val confirmacion =
+                            "Listo, he guardado tu recordatorio para $diaDesc a las $horaFmt: \"$descripcion\""
+                        hablarTextoDirecto(confirmacion)
+                    }.onFailure { err ->
+                        AppLogger.error(
+                            "Recordatorio",
+                            "Error al guardar recordatorio desde tool: ${err.message}"
+                        )
+                        hablarTextoDirecto("No pude guardar el recordatorio: ${err.message}")
+                    }
                 }
-            } else LocalTime.now().plusMinutes(10)
+            }
 
-            val fechaHora = LocalDateTime.of(fecha, hora)
-            val result = recordatorioRepository.crearYGuardarRecordatorio(descripcion, fechaHora)
-            result.onSuccess {
-                val horaFmt = fechaHora.format(DateTimeFormatter.ofPattern("HH:mm"))
-                val diaDesc = if (fecha == hoy) "hoy" else "el ${fecha.format(DateTimeFormatter.ofPattern("dd/MM"))}"
-                val confirmacion = "Listo, he guardado tu recordatorio para $diaDesc a las $horaFmt: \"$descripcion\""
-                hablarTextoDirecto(confirmacion)
-            }.onFailure { err ->
-                AppLogger.error("Recordatorio", "Error al guardar recordatorio desde tool: ${err.message}")
-                hablarTextoDirecto("No pude guardar el recordatorio: ${err.message}")
+            override fun onCleared() {
+                super.onCleared()
+                streamJob?.cancel()
+                voiceInputManager?.stopListening()
+                textToSpeechManager?.shutdown()
+                serialDispatcher?.shutdown()
+                reproductorManager.liberar()
             }
         }
-    }
-
-    override fun onCleared() {
-        super.onCleared()
-        streamJob?.cancel()
-        voiceInputManager?.stopListening()
-        textToSpeechManager?.shutdown()
-        serialDispatcher?.shutdown()
-        reproductorManager.liberar()
-    }
-}
