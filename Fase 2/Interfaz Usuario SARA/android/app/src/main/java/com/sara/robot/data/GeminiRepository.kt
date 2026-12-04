@@ -28,8 +28,12 @@ import java.util.concurrent.TimeUnit
 class GeminiRepository(private var apiKey: String = "") {
 
     companion object {
-        const val DEFAULT_MODEL = "gemini-2.5-flash"
+        const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
+        const val FALLBACK_MODEL = "gemini-flash-latest"
         private const val BASE_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models"
+        private const val VERTEX_EXPRESS_ENDPOINT = "https://aiplatform.googleapis.com/v1/publishers/google/models"
+
+        internal fun shouldFallbackModel(statusCode: Int): Boolean = statusCode == 404
     }
 
     var onFunctionCallListener: ((name: String, args: JSONObject?) -> Unit)? = null
@@ -70,6 +74,66 @@ class GeminiRepository(private var apiKey: String = "") {
         return builder.post(requestBody).build()
     }
 
+    /**
+     * Ejecuta la petición contra Generative Language API (AI Studio), reintentando con
+     * [FALLBACK_MODEL] si devuelve 404 o con Vertex AI Express Mode si una clave 'AQ.' devuelve 401.
+     */
+    private fun executeWithEndpointFallback(actionPath: String, payload: JSONObject): okhttp3.Response {
+        val cleanKey = sanitizeApiKey(apiKey)
+        val primaryUrl = "$BASE_ENDPOINT/$DEFAULT_MODEL:$actionPath"
+        val primaryResponse = client.newCall(buildAuthenticatedRequest(primaryUrl, payload)).execute()
+
+        if (shouldFallbackModel(primaryResponse.code)) {
+            primaryResponse.close()
+            val fallbackModelUrl = "$BASE_ENDPOINT/$FALLBACK_MODEL:$actionPath"
+            AppLogger.warn("Gemini", "Modelo $DEFAULT_MODEL devolvió 404; reintentando con $FALLBACK_MODEL...")
+            return client.newCall(buildAuthenticatedRequest(fallbackModelUrl, payload)).execute()
+        }
+
+        if (primaryResponse.code == 401 && cleanKey.startsWith("AQ.", ignoreCase = true)) {
+            primaryResponse.close()
+            val vertexUrl = "$VERTEX_EXPRESS_ENDPOINT/$DEFAULT_MODEL:$actionPath"
+            AppLogger.warn("Gemini", "HTTP 401 con clave AQ. en generativelanguage; reintentando en Vertex Express...")
+            return client.newCall(buildAuthenticatedRequest(vertexUrl, payload)).execute()
+        }
+
+        return primaryResponse
+    }
+
+    private fun extractCandidateParts(json: JSONObject, sourceLabel: String): List<String> {
+        val texts = mutableListOf<String>()
+        val candidates = json.optJSONArray("candidates") ?: return texts
+        if (candidates.length() == 0) return texts
+        val content = candidates.getJSONObject(0).optJSONObject("content") ?: return texts
+        val parts = content.optJSONArray("parts") ?: return texts
+
+        for (p in 0 until parts.length()) {
+            val part = parts.getJSONObject(p)
+            val isThought = part.optBoolean("thought", false)
+            val chunkText = part.optString("text", "")
+            if (!isThought && chunkText.isNotEmpty()) {
+                texts.add(chunkText)
+            }
+            val functionCall = part.optJSONObject("functionCall")
+            if (functionCall != null) {
+                val callName = functionCall.optString("name", "")
+                val callArgs = functionCall.optJSONObject("args")
+                AppLogger.info("Gemini", "FunctionCall detectado en $sourceLabel: $callName args=$callArgs")
+                onFunctionCallListener?.invoke(callName, callArgs)
+            }
+        }
+        return texts
+    }
+
+    private fun logAuthErrorHint(statusCode: Int, errBody: String) {
+        if (statusCode == 401 || statusCode == 403) {
+            AppLogger.error(
+                "Gemini",
+                "Autenticación rechazada (HTTP $statusCode). Verifica que GEMINI_API_KEY en android/.env o Ajustes sea una clave válida con 'Generative Language API' habilitada (Google AI Studio: AIza... o AQ. activa). Detalle: $errBody"
+            )
+        }
+    }
+
     // Verificación de conexión con Gemini API
     suspend fun checkConnection(): Pair<Boolean, Long> = withContext(Dispatchers.IO) {
         val cleanKey = sanitizeApiKey(apiKey)
@@ -104,19 +168,18 @@ class GeminiRepository(private var apiKey: String = "") {
             throw IllegalStateException(err)
         }
 
-        val url = "$BASE_ENDPOINT/$DEFAULT_MODEL:streamGenerateContent?alt=sse"
         val payload = buildPayload(userMessage, history)
-        val request = buildAuthenticatedRequest(url, payload)
 
         AppLogger.info("Gemini", "Iniciando streaming SSE con Google GenAI ($DEFAULT_MODEL)...")
 
-        val call = client.newCall(request)
-        val response = call.execute()
+        val response = executeWithEndpointFallback("streamGenerateContent?alt=sse", payload)
 
         if (!response.isSuccessful) {
             val errBody = response.body?.string() ?: ""
+            val code = response.code
             response.close()
-            val err = "Error HTTP ${response.code} en stream GenAI: $errBody"
+            logAuthErrorHint(code, errBody)
+            val err = "Error HTTP $code en stream GenAI: $errBody"
             AppLogger.error("Gemini", err)
             throw Exception(err)
         }
@@ -133,32 +196,14 @@ class GeminiRepository(private var apiKey: String = "") {
                     if (currentLine.startsWith("data:")) {
                         val jsonStr = currentLine.removePrefix("data:").trim()
                         if (jsonStr.isNotBlank()) {
-                            try {
-                                val json = JSONObject(jsonStr)
-                                val candidates = json.optJSONArray("candidates")
-                                if (candidates != null && candidates.length() > 0) {
-                                    val candidate = candidates.getJSONObject(0)
-                                    val content = candidate.optJSONObject("content")
-                                    val parts = content?.optJSONArray("parts")
-                                    if (parts != null && parts.length() > 0) {
-                                        for (p in 0 until parts.length()) {
-                                            val part = parts.getJSONObject(p)
-                                            val chunkText = part.optString("text", "")
-                                            if (chunkText.isNotEmpty()) {
-                                                emit(chunkText)
-                                            }
-                                            val functionCall = part.optJSONObject("functionCall")
-                                            if (functionCall != null) {
-                                                val callName = functionCall.optString("name", "")
-                                                val callArgs = functionCall.optJSONObject("args")
-                                                AppLogger.info("Gemini", "FunctionCall detectado en stream: $callName args=$callArgs")
-                                                onFunctionCallListener?.invoke(callName, callArgs)
-                                            }
-                                        }
-                                    }
-                                }
+                            val chunks = try {
+                                extractCandidateParts(JSONObject(jsonStr), "stream")
                             } catch (_: Exception) {
                                 // Fragmento parcial de metadatos SSE
+                                emptyList()
+                            }
+                            for (chunkText in chunks) {
+                                emit(chunkText)
                             }
                         }
                     }
@@ -223,14 +268,12 @@ class GeminiRepository(private var apiKey: String = "") {
             })
         }
 
-        val url = "$BASE_ENDPOINT/$DEFAULT_MODEL:generateContent"
-        val request = buildAuthenticatedRequest(url, payload)
-
         return@withContext try {
             AppLogger.info("Gemini", "Solicitando extracción JSON {destinatario, mensaje} para chat...")
-            client.newCall(request).execute().use { response ->
+            executeWithEndpointFallback("generateContent", payload).use { response ->
                 if (!response.isSuccessful) {
                     val errBody = response.body?.string() ?: ""
+                    logAuthErrorHint(response.code, errBody)
                     AppLogger.error("Gemini", "Error HTTP ${response.code} extrayendo JSON de chat: $errBody")
                     return@withContext null
                 }
@@ -342,6 +385,21 @@ class GeminiRepository(private var apiKey: String = "") {
                             put("required", JSONArray().put("descripcion").put("hora"))
                         })
                     })
+                    put(JSONObject().apply {
+                        put("name", "mover_robot")
+                        put("description", "Desplaza físicamente el robot hacia el usuario o en la dirección solicitada (seguir, avanzar, retroceder, girar o detener).")
+                        put("parameters", JSONObject().apply {
+                            put("type", "OBJECT")
+                            put("properties", JSONObject().apply {
+                                put("accion", JSONObject().apply {
+                                    put("type", "STRING")
+                                    put("enum", JSONArray().put("seguir").put("avanzar").put("izquierda").put("derecha").put("retroceder").put("detener").put("buscar"))
+                                    put("description", "Acción motriz a ejecutar en el chasis Arduino")
+                                })
+                            })
+                            put("required", JSONArray().put("accion"))
+                        })
+                    })
                 })
             })
         }
@@ -370,37 +428,18 @@ class GeminiRepository(private var apiKey: String = "") {
             throw IllegalStateException(err)
         }
 
-        val url = "$BASE_ENDPOINT/$DEFAULT_MODEL:generateContent"
         val payload = buildPayload(message, history)
-        val request = buildAuthenticatedRequest(url, payload)
 
-        client.newCall(request).execute().use { response ->
+        executeWithEndpointFallback("generateContent", payload).use { response ->
             if (!response.isSuccessful) {
                 val errBody = response.body?.string() ?: ""
+                logAuthErrorHint(response.code, errBody)
                 val err = "Error HTTP ${response.code} desde Google GenAI: $errBody"
                 AppLogger.error("Gemini", err)
                 throw Exception(err)
             }
             val body = response.body?.string() ?: ""
-            val json = JSONObject(body)
-            val candidate = json.getJSONArray("candidates").getJSONObject(0)
-            val content = candidate.getJSONObject("content")
-            val parts = content.getJSONArray("parts")
-            var reply = ""
-            for (i in 0 until parts.length()) {
-                val part = parts.getJSONObject(i)
-                val text = part.optString("text", "")
-                if (text.isNotBlank()) {
-                    reply += text
-                }
-                val functionCall = part.optJSONObject("functionCall")
-                if (functionCall != null) {
-                    val callName = functionCall.optString("name", "")
-                    val callArgs = functionCall.optJSONObject("args")
-                    AppLogger.info("Gemini", "FunctionCall detectado en respuesta: $callName args=$callArgs")
-                    onFunctionCallListener?.invoke(callName, callArgs)
-                }
-            }
+            val reply = extractCandidateParts(JSONObject(body), "respuesta").joinToString("")
             AppLogger.success("Gemini", "Respuesta recibida de Gemini: \"$reply\"")
             return reply
         }

@@ -11,6 +11,7 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.DeveloperMode
 import androidx.compose.material.icons.filled.RecordVoiceOver
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -39,6 +40,11 @@ import com.sara.robot.UserRole
 @Composable
 fun RoleSelectionScreen(
     onSelectRole: (UserRole) -> Unit,
+    showMissingPermissionsBanner: Boolean = false,
+    hasAudioPermission: Boolean = true,
+    hasCameraPermission: Boolean = true,
+    onRequestMissingPermissions: (() -> Unit)? = null,
+    onOpenAppSettings: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -98,6 +104,77 @@ fun RoleSelectionScreen(
                     fontSize = 12.sp,
                     textAlign = TextAlign.Center
                 )
+            }
+
+            if (showMissingPermissionsBanner && (!hasAudioPermission || !hasCameraPermission)) {
+                val missingNames = listOfNotNull(
+                    if (!hasAudioPermission) "Micrófono" else null,
+                    if (!hasCameraPermission) "Cámara" else null
+                ).joinToString(" y ")
+
+                Surface(
+                    color = Color(0x26FFA502),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, Color(0xFFFFA502)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.WarningAmber,
+                                contentDescription = null,
+                                tint = Color(0xFFFFA502),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Falta habilitar permiso de $missingNames para usar voz y visión.",
+                                color = Color.White,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (onRequestMissingPermissions != null) {
+                                TextButton(
+                                    onClick = onRequestMissingPermissions,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                    modifier = Modifier.height(30.dp)
+                                ) {
+                                    Text(
+                                        text = "Permitir",
+                                        color = Color(0xFFFFA502),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.5.sp
+                                    )
+                                }
+                            }
+                            if (onOpenAppSettings != null) {
+                                TextButton(
+                                    onClick = onOpenAppSettings,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                    modifier = Modifier.height(30.dp)
+                                ) {
+                                    Text(
+                                        text = "Abrir Ajustes",
+                                        color = Color(0xFF00F0FF),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.5.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             // Los 4 Perfiles en Fila (Landscape)

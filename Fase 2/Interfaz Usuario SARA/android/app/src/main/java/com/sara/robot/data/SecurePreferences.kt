@@ -27,15 +27,23 @@ class SecurePreferences(context: Context) {
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
         )
 
-        // Si en la bóveda había quedado guardada la clave antigua bloqueada o si BuildConfig trae una clave nueva (ej. AQ...),
-        // sincronizar automáticamente la bóveda con la clave vigente de BuildConfig (.env).
-        val storedKey = sharedPreferences.getString(KEY_GEMINI_API_KEY, "") ?: ""
+        // Sincronizar la bóveda segura únicamente cuando cambie la clave inyectada en .env (BuildConfig)
+        // o si la bóveda está vacía / contenía la clave heredada bloqueada, sin pisar claves ingresadas manualmente en la app.
+        val storedKey = (sharedPreferences.getString(KEY_GEMINI_API_KEY, "") ?: "").trim()
         val buildKey = com.sara.robot.BuildConfig.GEMINI_API_KEY.trim()
+        val lastSyncedBuildKey = (sharedPreferences.getString(KEY_LAST_SYNCED_GEMINI_KEY, "") ?: "").trim()
+
         if (isBlockedLegacyKey(storedKey)) {
             sharedPreferences.edit().remove(KEY_GEMINI_API_KEY).apply()
         }
-        if (buildKey.isNotBlank() && !isBlockedLegacyKey(buildKey) && buildKey != storedKey) {
-            sharedPreferences.edit().putString(KEY_GEMINI_API_KEY, buildKey).apply()
+
+        val currentStored = (sharedPreferences.getString(KEY_GEMINI_API_KEY, "") ?: "").trim()
+        val envChanged = buildKey.isNotBlank() && buildKey != lastSyncedBuildKey
+        if (buildKey.isNotBlank() && !isBlockedLegacyKey(buildKey) && (currentStored.isBlank() || envChanged)) {
+            sharedPreferences.edit()
+                .putString(KEY_GEMINI_API_KEY, buildKey)
+                .putString(KEY_LAST_SYNCED_GEMINI_KEY, buildKey)
+                .apply()
         }
     }
 
@@ -98,6 +106,7 @@ class SecurePreferences(context: Context) {
     companion object {
         private const val PREFS_FILE_NAME = "sara_secure_vault"
         private const val KEY_GEMINI_API_KEY = "gemini_api_key_secure"
+        private const val KEY_LAST_SYNCED_GEMINI_KEY = "gemini_api_key_last_synced_build"
         private const val KEY_GOOGLE_CLOUD_API_KEY = "google_cloud_api_key_secure"
 
         // Prefijo de clave antigua revocada para purgarla de caché sin exponer el string completo en Git

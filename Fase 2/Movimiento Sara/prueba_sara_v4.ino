@@ -1,24 +1,9 @@
 #include <Servo.h>
 
-/*
- * Firmware de control motriz y seguridad - Robot SARA (115200 bps por USB-OTG)
- *
- * Comandos seriales aceptados:
- *   0 / 1 : Avanzar (con freno anticolisión activo)
- *   2 / 3 : Girar sobre su eje (Izquierda / Derecha)
- *   4     : Rutina de calibración y esquive (barre servo, mide izq/der y maniobra)
- *   5     : Retroceder
- *   6     : Parada de emergencia / Detener (estado por defecto)
- *   7/8/9 : Orientar cuello/servo (140° izq / 40° der / 90° centro)
- *   D<n>  : Calibrar distancia de freno ultrasónico (10-100 cm)
- *   T<n>  : Calibrar límite de tracción PWM (0-255)
- *   B<n>  : Informar % de batería (<= 10% bloquea motores)
- */
-
 // Mapeo físico de pines (HC-SR04, Puente H L298N y microservo)
-#define TRIG_PIN 11
+#define TRIG_PIN 10
 #define ECHO_PIN 12
-#define enA 10
+#define enA 11
 #define in1 9
 #define in2 8
 #define in3 7
@@ -26,25 +11,27 @@
 #define enB 5
 #define servoPin 3
 
-// Parámetros de calibración y tiempos de esquive (ms)
-int distanciaSeguridadCm = 20;
-int limiteTraccionPwm = 255;
-const int TIEMPO_GIRO_ESQUIVE = 280;
-const int TIEMPO_RETROCESO = 250;
+// Parámetros de calibración: VELOCIDAD MEDIA (150 de 255) y freno a 15 cm
+int distanciaSeguridadCm = 15;
+int limiteTraccionPwm = 150;
+const int TIEMPO_GIRO_ESQUIVE = 200;
+const int TIEMPO_RETROCESO = 220;
 
 // Corte de seguridad por batería crítica (CU-17)
 int porcentajeBateria = 100;
 bool corteBateriaBaja = false;
 
-// Supervisión de fallas de hardware y desconexión USB (CU-21)
+// Supervisión de fallas de hardware (CU-21)
 int lecturasInvalidasSensor = 0;
 bool fallaSensorUltrasonico = false;
 unsigned long ultimoLatidoSerialMs = 0;
-const unsigned long TIMEOUT_BUS_SERIE_MS = 3000; // Frena si pasa 3 s sin recibir señal USB
+// Subimos a 15 segundos para que la orden '1' de la app alcance a ejecutarse sin cortarse sola
+const unsigned long TIMEOUT_BUS_SERIE_MS = 15000;
 bool fallaBusSerieReportada = false;
 
 char estadoActual = '6';
 unsigned long ultimaMedicionMs = 0;
+int lecturasObstaculoConsecutivas = 0;
 
 class Motor {
     int enablePin;
@@ -65,10 +52,8 @@ class Motor {
       stop();
     }
 
-    // Servo.h usa Timer1 e inhabilita PWM en pines 9 y 10 del Arduino Uno;
-    // por eso enA (pin 10) usa señal digital y enB (pin 5) aplica PWM.
     void aplicarTraccionCalibrada() {
-      if (enablePin == 10) {
+      if (enablePin == 9 || enablePin == 10) {
         digitalWrite(enablePin, (limiteTraccionPwm > 0) ? HIGH : LOW);
       } else {
         analogWrite(enablePin, limiteTraccionPwm);
@@ -106,7 +91,6 @@ Motor leftMotor = Motor(enA, in1, in2);
 Motor rightMotor = Motor(enB, in3, in4);
 Servo myservo;
 
-// Mueve el servo y libera el pin con detach() para evitar zumbidos y consumo en reposo
 void moverServo(int angulo) {
   myservo.attach(servoPin);
   myservo.write(angulo);
@@ -131,7 +115,6 @@ void setup() {
   Serial.println("SYS:SARA_READY");
 }
 
-// Estima el voltaje interno de la placa (mV) usando la referencia de 1.1 V del ATmega328P
 long leerVoltajePlacaMv() {
   ADMUX = _BV(REFS0) | _BV(MUX3) | _BV(MUX2) | _BV(MUX1);
   delay(2);
@@ -143,7 +126,6 @@ long leerVoltajePlacaMv() {
   return 1125300L / adc;
 }
 
-// Mide distancia en cm (999 = camino libre). Reporta falla si ECHO falla 5 veces seguidas
 long medirDistanciaCm() {
   digitalWrite(TRIG_PIN, LOW);
   delayMicroseconds(2);
@@ -171,18 +153,6 @@ long medirDistanciaCm() {
   return duracion / 58;
 }
 
-void miraIzqDer() {
-  myservo.attach(servoPin);
-  myservo.write(140);
-  delay(250);
-  myservo.write(40);
-  delay(250);
-  myservo.write(90);
-  delay(200);
-  myservo.detach();
-}
-
-// Rutina del comando '4': escanea izq/der, imprime lecturas y gira hacia el lado más despejado
 void esquivarObstaculoInferior() {
   leftMotor.stop();
   rightMotor.stop();
@@ -238,8 +208,14 @@ void esquivarObstaculoInferior() {
   }
 }
 
-// Procesa parámetros dinámicos enviados por Android: 'D' (distancia), 'T' (PWM) y 'B' (batería)
 void procesarComandoHardware(char tipo) {
+  unsigned long tEspera = millis();
+  while (Serial.available() == 0 && (millis() - tEspera < 15)) {
+  }
+  if (Serial.available() == 0) return;
+  int nextChar = Serial.peek();
+  if (nextChar != '-' && (nextChar < '0' || nextChar > '9')) return;
+
   int valor = Serial.parseInt();
 
   if (tipo == 'D') {
@@ -283,26 +259,43 @@ void loop() {
           if (corteBateriaBaja) {
             leftMotor.stop();
             rightMotor.stop();
+            Serial.println("ERR:CU17_BLOQUEO_BATERIA_ACTIVO");
           } else {
+            bool cambio = (estadoActual != comando);
+            if (cambio) {
+              lecturasObstaculoConsecutivas = 0;
+            }
             estadoActual = comando;
             leftMotor.forward();
             rightMotor.forward();
+            if (cambio) {
+              Serial.print("ACK:MOV=");
+              Serial.print(comando);
+              Serial.print(",PWM=");
+              Serial.print(limiteTraccionPwm);
+              Serial.print(",DIST=");
+              Serial.println(distanciaSeguridadCm);
+            }
           }
           break;
 
-        case '2': // Giro izquierda
+        case '2': // Giro izquierda (más suave a velocidad media)
           if (!corteBateriaBaja) {
+            bool cambio = (estadoActual != '2');
             estadoActual = '2';
             leftMotor.backward();
             rightMotor.forward();
+            if (cambio) Serial.println("ACK:MOV=2");
           }
           break;
 
-        case '3': // Giro derecha
+        case '3': // Giro derecha (más suave a velocidad media)
           if (!corteBateriaBaja) {
+            bool cambio = (estadoActual != '3');
             estadoActual = '3';
             leftMotor.forward();
             rightMotor.backward();
+            if (cambio) Serial.println("ACK:MOV=3");
           }
           break;
 
@@ -313,16 +306,23 @@ void loop() {
 
         case '5': // Retroceder
           if (!corteBateriaBaja) {
+            bool cambio = (estadoActual != '5');
             estadoActual = '5';
             leftMotor.backward();
             rightMotor.backward();
+            if (cambio) Serial.println("ACK:MOV=5");
           }
           break;
 
         case '6': // Parada de emergencia
-          estadoActual = '6';
-          leftMotor.stop();
-          rightMotor.stop();
+          {
+            bool cambio = (estadoActual != '6');
+            estadoActual = '6';
+            lecturasObstaculoConsecutivas = 0;
+            leftMotor.stop();
+            rightMotor.stop();
+            if (cambio) Serial.println("ACK:MOV=6");
+          }
           break;
 
         case '7': // Servo izquierda (140°)
@@ -346,7 +346,7 @@ void loop() {
     }
   }
 
-  // Parada de seguridad si se pierde comunicación USB durante más de 3 s
+  // Parada de seguridad si pasa 15 s sin recibir señal USB
   if (estadoActual != '6' && (millis() - ultimoLatidoSerialMs > TIMEOUT_BUS_SERIE_MS)) {
     estadoActual = '6';
     leftMotor.stop();
@@ -357,17 +357,23 @@ void loop() {
     }
   }
 
-  // Freno anticolisión cada 80 ms mientras avanza
-  if ((estadoActual == '1' || estadoActual == '0') && !corteBateriaBaja && (millis() - ultimaMedicionMs >= 80)) {
+  // Freno anticolisión cada 50 ms mientras avanza
+  if ((estadoActual == '1' || estadoActual == '0') && !corteBateriaBaja && (millis() - ultimaMedicionMs >= 50)) {
     ultimaMedicionMs = millis();
     long cm = medirDistanciaCm();
 
     if (cm > 0 && cm <= distanciaSeguridadCm) {
-      estadoActual = '6';
-      leftMotor.stop();
-      rightMotor.stop();
-      Serial.print("ACK:OBS_FRENO_CM=");
-      Serial.println(cm);
+      lecturasObstaculoConsecutivas++;
+      if (lecturasObstaculoConsecutivas >= 2) {
+        estadoActual = '6';
+        lecturasObstaculoConsecutivas = 0;
+        leftMotor.stop();
+        rightMotor.stop();
+        Serial.print("ACK:OBS_FRENO_CM=");
+        Serial.println(cm);
+      }
+    } else {
+      lecturasObstaculoConsecutivas = 0;
     }
   }
 }

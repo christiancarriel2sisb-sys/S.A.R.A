@@ -277,11 +277,15 @@ object AppLogger {
             module = module
         )
 
-        when (level) {
-            LogLevel.INFO -> android.util.Log.i("SARA_${module.shortCode}_$tag", message)
-            LogLevel.SUCCESS -> android.util.Log.i("SARA_${module.shortCode}_$tag", "✓ $message")
-            LogLevel.WARN -> android.util.Log.w("SARA_${module.shortCode}_$tag", message)
-            LogLevel.ERROR -> android.util.Log.e("SARA_${module.shortCode}_$tag", "✖ $message")
+        try {
+            when (level) {
+                LogLevel.INFO -> android.util.Log.i("SARA_${module.shortCode}_$tag", message)
+                LogLevel.SUCCESS -> android.util.Log.i("SARA_${module.shortCode}_$tag", "✓ $message")
+                LogLevel.WARN -> android.util.Log.w("SARA_${module.shortCode}_$tag", message)
+                LogLevel.ERROR -> android.util.Log.e("SARA_${module.shortCode}_$tag", "✖ $message")
+            }
+        } catch (_: RuntimeException) {
+            // Entorno de pruebas unitarias JVM sin implementación de android.util.Log
         }
 
         _logs.update { current ->

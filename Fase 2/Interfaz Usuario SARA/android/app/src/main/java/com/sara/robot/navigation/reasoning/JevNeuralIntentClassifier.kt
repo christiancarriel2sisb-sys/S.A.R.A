@@ -137,6 +137,7 @@ object JevNeuralIntentClassifier {
         "para_la", "parar_la", "deten_la", "corta_la", "silencia_la", "deja_de", "basta_de",
         "reanuda_la", "continua_la",
         "busca_a", "ve_a", "ven_para", "para_aca", "acercate_a", "gira_a",
+        "ven_conmigo", "ven_aqui", "ven_aca", "a_seguirme", "me_sigas",
         "me_siento", "cuentame_un", "cuentame_una", "como_estas"
     )
 
@@ -251,6 +252,12 @@ object JevNeuralIntentClassifier {
             "ve a buscar a pedro",
             "acercate hacia mi sara",
             "ven para aca por favor",
+            "sigueme por favor",
+            "ven a seguirme sara",
+            "ven conmigo por favor",
+            "acompaname por aqui",
+            "avanza hacia adelante",
+            "retrocede un poco hacia atras",
             "gira a la derecha para mirarme",
             "gira a la izquierda",
             "detente ahi mismo",
@@ -395,8 +402,11 @@ object JevNeuralIntentClassifier {
             word.startsWith("dile") || word.startsWith("decir") -> "dile"
             word.startsWith("famili") || word.startsWith("hij") || word.startsWith("mam") -> "famili"
             word.startsWith("busc") || word.startsWith("encuentr") -> "busc"
-            word.startsWith("acerc") || word.startsWith("camina") || word.startsWith("muev") -> "acerc"
-            word.startsWith("gir") || word.startsWith("rot") -> "gir"
+            word.startsWith("siguem") || word.startsWith("seguirm") || word.startsWith("siguiend") || word == "seguir" || word == "sigas" -> "seguir_mov"
+            word.startsWith("acompan") -> "seguir_mov"
+            word.startsWith("acerc") || word.startsWith("camina") || word.startsWith("muev") || word.startsWith("avanz") -> "acerc"
+            word.startsWith("retroced") || word.startsWith("revers") -> "retroced_mov"
+            word.startsWith("gir") || word.startsWith("rot") || word.startsWith("dobl") -> "gir"
             word.startsWith("deten") || word.startsWith("fren") -> "deten"
             word.startsWith("rostr") || word.startsWith("car") || word.startsWith("escan") -> "rostr"
             word.startsWith("trist") || word.startsWith("sol") || word.startsWith("dolor") || word.startsWith("duel") -> "emocion"

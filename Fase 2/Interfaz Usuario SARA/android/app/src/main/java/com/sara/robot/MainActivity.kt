@@ -5,7 +5,9 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import android.webkit.WebView
@@ -28,9 +30,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import com.sara.robot.cognitive.CognitiveGameType
 import com.sara.robot.core.AppLogger
+import com.sara.robot.navigation.actuator.SerialDispatcher
 import com.sara.robot.ui.AdminDashboardScreen
 import com.sara.robot.ui.CognitiveGameScreen
 import com.sara.robot.ui.FamilyChatScreen
@@ -41,6 +46,9 @@ import com.sara.robot.ui.RoleSelectionScreen
 import com.sara.robot.ui.SaraScreen
 import com.sara.robot.ui.SaraViewModel
 import com.sara.robot.ui.UnifiedVisionScreen
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 enum class UserRole {
     PACIENTE,       // Vista Paciente (Usuario): Solo rostro y habla de Sara (interacción 100% por voz, sin menús ni botones)
@@ -64,11 +72,77 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: SaraViewModel by viewModels()
 
+    private var hasAudioPermission by mutableStateOf(false)
+    private var hasCameraPermission by mutableStateOf(false)
+    private var permissionsPromptResolved by mutableStateOf(false)
+    private var permissionRequestInFlight = false
+    private var usbResumeJob: Job? = null
+
+    private fun syncPermissionStates() {
+        hasAudioPermission = ContextCompat.checkSelfPermission(
+            this, Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        hasCameraPermission = ContextCompat.checkSelfPermission(
+            this, Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun missingRuntimePermissions(): List<String> {
+        val missing = mutableListOf<String>()
+        if (!hasAudioPermission) missing.add(Manifest.permission.RECORD_AUDIO)
+        if (!hasCameraPermission) missing.add(Manifest.permission.CAMERA)
+        return missing
+    }
+
+    private fun scheduleDeferredUsbConnection(delayMs: Long = 350L) {
+        usbResumeJob?.cancel()
+        usbResumeJob = lifecycleScope.launch {
+            delay(delayMs)
+            SerialDispatcher.deferUsbPermissionPrompt = false
+            viewModel.resumeUsbConnectionAfterPermissions()
+        }
+    }
+
+    private fun openAppPermissionSettings() {
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.fromParts("package", packageName, null)
+        }
+        startActivity(intent)
+    }
+
+    private fun launchMissingPermissions(forceSettingsIfBlocked: Boolean = false) {
+        syncPermissionStates()
+        val missing = missingRuntimePermissions()
+        if (missing.isEmpty()) {
+            SerialDispatcher.deferUsbPermissionPrompt = false
+            viewModel.resumeUsbConnectionAfterPermissions()
+            return
+        }
+
+        val canShowAnyDialog = missing.any { perm ->
+            ActivityCompat.shouldShowRequestPermissionRationale(this, perm)
+        }
+        if (forceSettingsIfBlocked && permissionsPromptResolved && !canShowAnyDialog) {
+            AppLogger.warn("Permissions", "Sistema bloqueó re-preguntar permisos; abriendo Ajustes de la aplicación")
+            openAppPermissionSettings()
+            return
+        }
+
+        SerialDispatcher.deferUsbPermissionPrompt = true
+        permissionRequestInFlight = true
+        AppLogger.info("Permissions", "Solicitando permisos de Micrófono/Cámara antes del USB: ${missing.joinToString()}")
+        requestPermissionsLauncher.launch(missing.toTypedArray())
+    }
+
     private val requestPermissionsLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
-        val audioGranted = permissions[Manifest.permission.RECORD_AUDIO] ?: false
-        val cameraGranted = permissions[Manifest.permission.CAMERA] ?: false
+        permissionRequestInFlight = false
+        permissionsPromptResolved = true
+        syncPermissionStates()
+
+        val audioGranted = permissions[Manifest.permission.RECORD_AUDIO] ?: hasAudioPermission
+        val cameraGranted = permissions[Manifest.permission.CAMERA] ?: hasCameraPermission
 
         if (audioGranted) {
             AppLogger.success("Permissions", "Permiso RECORD_AUDIO CONCEDIDO")
@@ -81,6 +155,9 @@ class MainActivity : ComponentActivity() {
         } else {
             AppLogger.warn("Permissions", "Permiso CAMERA no concedido")
         }
+
+        // Esperar a que termine de cerrarse PermissionController antes de abrir el diálogo USB
+        scheduleDeferredUsbConnection(350L)
     }
 
     @OptIn(ExperimentalMaterial3Api::class)
@@ -92,19 +169,22 @@ class MainActivity : ComponentActivity() {
         // Forzar orientación horizontal (Landscape) para la interfaz del robot
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
 
-        // Verificar y solicitar permisos nativos esenciales (Audio y Cámara)
-        val neededPermissions = mutableListOf<String>()
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            neededPermissions.add(Manifest.permission.RECORD_AUDIO)
-        }
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-            neededPermissions.add(Manifest.permission.CAMERA)
-        }
+        permissionRequestInFlight = savedInstanceState?.getBoolean("permissionRequestInFlight") ?: false
+        permissionsPromptResolved = savedInstanceState?.getBoolean("permissionsPromptResolved") ?: false
 
+        // Verificar y diferir USB antes de que setContent inicialice SerialDispatcher vía viewModel
+        syncPermissionStates()
+        val neededPermissions = missingRuntimePermissions()
         if (neededPermissions.isNotEmpty()) {
-            AppLogger.info("Permissions", "Solicitando permisos al usuario: ${neededPermissions.joinToString()}")
-            requestPermissionsLauncher.launch(neededPermissions.toTypedArray())
+            SerialDispatcher.deferUsbPermissionPrompt = true
+            if (savedInstanceState == null) {
+                permissionRequestInFlight = true
+                AppLogger.info("Permissions", "Solicitando permisos al usuario: ${neededPermissions.joinToString()}")
+                requestPermissionsLauncher.launch(neededPermissions.toTypedArray())
+            }
         } else {
+            permissionsPromptResolved = true
+            SerialDispatcher.deferUsbPermissionPrompt = false
             AppLogger.success("Permissions", "Todos los permisos esenciales (Audio y Cámara) están concedidos")
         }
 
@@ -170,7 +250,12 @@ class MainActivity : ComponentActivity() {
                                         if (selectedRole == UserRole.DESARROLLADOR) {
                                             developerScreen = AppScreen.ROBOT_FACE
                                         }
-                                    }
+                                    },
+                                    showMissingPermissionsBanner = permissionsPromptResolved && (!hasAudioPermission || !hasCameraPermission),
+                                    hasAudioPermission = hasAudioPermission,
+                                    hasCameraPermission = hasCameraPermission,
+                                    onRequestMissingPermissions = { launchMissingPermissions(forceSettingsIfBlocked = true) },
+                                    onOpenAppSettings = { openAppPermissionSettings() }
                                 )
                             } else {
                                 // BackHandler nativo: al presionar Atrás vuelve a la selección de perfiles
@@ -314,6 +399,25 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val hadAllBefore = hasAudioPermission && hasCameraPermission
+        syncPermissionStates()
+        if (!hadAllBefore && hasAudioPermission && hasCameraPermission) {
+            AppLogger.success("Permissions", "Todos los permisos esenciales (Audio y Cámara) están concedidos")
+        }
+        if (!permissionRequestInFlight && usbResumeJob?.isActive != true && SerialDispatcher.deferUsbPermissionPrompt) {
+            SerialDispatcher.deferUsbPermissionPrompt = false
+            viewModel.resumeUsbConnectionAfterPermissions()
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("permissionRequestInFlight", permissionRequestInFlight)
+        outState.putBoolean("permissionsPromptResolved", permissionsPromptResolved)
     }
 
     override fun onNewIntent(intent: Intent) {

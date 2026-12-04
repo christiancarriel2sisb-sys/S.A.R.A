@@ -1,7 +1,11 @@
 package com.sara.robot.ui
 
 import android.Manifest
+import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.AspectRatio
@@ -39,7 +43,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.sara.robot.core.AppLogger
 import com.sara.robot.ui.face.FaceComponent
 import com.sara.robot.vision.UnifiedVisionAnalyzer
@@ -72,6 +79,48 @@ fun SaraScreen(
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         )
+    }
+
+    var hasAudioPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = { granted ->
+            hasAudioPermission = granted
+            if (granted) {
+                AppLogger.success("SaraScreen", "Permiso de MICRÓFONO concedido")
+                viewModel.startListening()
+            } else {
+                AppLogger.warn("SaraScreen", "Permiso de MICRÓFONO denegado")
+                val canAskAgain = (context as? Activity)?.let {
+                    ActivityCompat.shouldShowRequestPermissionRationale(it, Manifest.permission.RECORD_AUDIO)
+                } ?: true
+                if (!canAskAgain) {
+                    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.fromParts("package", context.packageName, null)
+                    }
+                    context.startActivity(intent)
+                }
+            }
+        }
+    )
+
+    val handleTalkTap: () -> Unit = {
+        if (state.isSpeaking || state.isThinking) {
+            viewModel.interruptSara()
+        } else if (state.isListening) {
+            viewModel.stopListening()
+        } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            hasAudioPermission = false
+            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        } else {
+            hasAudioPermission = true
+            viewModel.startListening()
+        }
     }
 
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
@@ -135,8 +184,20 @@ fun SaraScreen(
         }
     }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasCameraPermission = ContextCompat.checkSelfPermission(
+                    context, Manifest.permission.CAMERA
+                ) == PackageManager.PERMISSION_GRANTED
+                hasAudioPermission = ContextCompat.checkSelfPermission(
+                    context, Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
             viewModel.stopListening()
             viewModel.cancelarFlujoBiometricoVoz()
         }
@@ -150,13 +211,7 @@ fun SaraScreen(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
             ) {
-                if (state.isSpeaking || state.isThinking) {
-                    viewModel.interruptSara()
-                } else if (state.isListening) {
-                    viewModel.stopListening()
-                } else {
-                    viewModel.startListening()
-                }
+                handleTalkTap()
             }
     ) {
         // El cuadro azul de detección facial (FaceBoundingBoxOverlay) queda desactivado cuando
@@ -500,8 +555,12 @@ fun SaraScreen(
                         .padding(horizontal = 32.dp, vertical = 20.dp)
                 ) {
                     Text(
-                        text = "Toca la pantalla para hablar con Sara",
-                        color = Color.White.copy(alpha = 0.85f),
+                        text = if (hasAudioPermission) {
+                            "Toca la pantalla para hablar con Sara"
+                        } else {
+                            "Falta permiso de micrófono • Toca aquí para habilitarlo"
+                        },
+                        color = if (hasAudioPermission) Color.White.copy(alpha = 0.85f) else Color(0xFFFFA502),
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Medium,
                         textAlign = TextAlign.Center
@@ -556,13 +615,7 @@ fun SaraScreen(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
                         ) {
-                            if (state.isSpeaking || state.isThinking) {
-                                viewModel.interruptSara()
-                            } else if (state.isListening) {
-                                viewModel.stopListening()
-                            } else {
-                                viewModel.startListening()
-                            }
+                            handleTalkTap()
                         },
                     contentAlignment = Alignment.Center
                 ) {

@@ -48,13 +48,13 @@ Movimiento Sara/
 
 | Componente | Pines Físicos del Módulo | Pines Arduino Uno | Función |
 | :--- | :--- | :--- | :--- |
-| **Sensor Ultrasónico HC-SR04 (4 pines)** | `VCC` / `TRIG` / `ECHO` / `GND` | `5V` / Pin `11` / Pin `12` / `GND` | Alimentación, disparo de pulso y recepción de eco ultrasónico |
-| **Puente H L298N (Motor Izquierdo)** | `ENA` / `IN1` / `IN2` | Pin `10` / Pin `9` / Pin `8` | Habilitación digital\* y sentido de giro izquierdo |
-| **Puente H L298N (Motor Derecho)** | `ENB` / `IN3` / `IN4` | Pin `5` / Pin `7` / Pin `6` | Control de potencia PWM (`analogWrite`) y sentido de giro derecho |
+| **Sensor Ultrasónico HC-SR04 (4 pines)** | `VCC` / `TRIG` / `ECHO` / `GND` | `5V` / Pin `10` / Pin `12` / `GND` | Alimentación, disparo de pulso y recepción de eco ultrasónico |
+| **Puente H L298N (Motor Izquierdo)** | `ENA` / `IN1` / `IN2` | Pin `11` / Pin `9` / Pin `8` | Control de potencia PWM (`analogWrite`, Timer2)\* y sentido de giro izquierdo |
+| **Puente H L298N (Motor Derecho)** | `ENB` / `IN3` / `IN4` | Pin `5` / Pin `7` / Pin `6` | Control de potencia PWM (`analogWrite`, Timer0) y sentido de giro derecho |
 | **Servomotor (Cuello, 3 pines)** | `VCC` / `Señal` / `GND` | `5V` / Pin `3` / `GND` | Alimentación y orientación de escaneo ($40^\circ$, $90^\circ$, $140^\circ$) |
 | **Tierra Común** | `GND` | `GND` | Referencia común entre Arduino, L298N, HC-SR04, Servomotor y baterías |
 
-> \*Nota técnica: `<Servo.h>` utiliza el `Timer1` de Arduino Uno, lo que deshabilita PWM en los pines `9` y `10`. Por ello el control PWM de tracción se aplica en el pin `5` (`enB`) y el pin `10` (`enA`) opera en modo digital. El driver `L298N` recibe alimentación externa de las baterías del chasis compartiendo `GND` común con la placa Arduino.
+> \*Nota técnica: `<Servo.h>` utiliza el `Timer1` de Arduino Uno, lo que deshabilita PWM en los pines `9` y `10`. Por ello `ENA` (Motor 1) se trasladó al pin `11` (`Timer2` PWM) junto con `ENB` en el pin `5` (`Timer0` PWM), mientras que `TRIG` (que solo usa salida digital) quedó en el pin `10`. El driver `L298N` recibe alimentación externa de las baterías del chasis compartiendo `GND` común con la placa Arduino.
 
 ---
 

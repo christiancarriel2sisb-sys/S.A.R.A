@@ -35,8 +35,8 @@ data class RobotHardwareStatus(
     val isUltrasonicSensorOk: Boolean = true,    // CU-21: true si el sensor HC-SR04 responde sin fallas físicas
     val isCameraHardwareOk: Boolean = true,      // CU-21: true si el módulo de cámara está operativo
     val isAudioHardwareOk: Boolean = true,       // CU-21: true si la placa de audio (mic/altavoz) está operativa
-    val calibratedSafetyDistCm: Int = 20,        // CU-23: Sensibilidad calibrada del sensor ultrasónico
-    val calibratedTractionPwm: Int = 255,        // CU-23: Límite calibrado de tracción de motores (PWM)
+    val calibratedSafetyDistCm: Int = 15,        // CU-23: Sensibilidad calibrada del sensor ultrasónico
+    val calibratedTractionPwm: Int = 150,        // CU-23: Límite calibrado de tracción de motores (PWM medio)
 )
 
 class SerialDispatcher(
@@ -46,7 +46,18 @@ class SerialDispatcher(
     private val ACTION_USB_PERMISSION = "com.sara.robot.USB_PERMISSION"
     private var usbManager: UsbManager? = null
     private var serialPort: UsbSerialPort? = null
+    @Volatile
     private var isRequestingPermission = false //Candado para no pedir conexión USB repetidas veces
+    @Volatile
+    private var lastPermissionRequestMs: Long = 0L
+    @Volatile
+    private var lastRetryAttemptMs: Long = 0L
+    @Volatile
+    private var portOpenedAtMs: Long = 0L
+
+    private val PERMISSION_TIMEOUT_MS = 12000L
+    private val RETRY_COOLDOWN_MS = 3000L
+    private val ARDUINO_BOOTLOADER_WAIT_MS = 1800L
 
     // agregamos @volatile para lectura inmediata entre el hilo de la camara y el usb
     @Volatile
@@ -64,12 +75,22 @@ class SerialDispatcher(
 
     @Volatile
     private var pendingSystemFrame: String? = null
+    private var lastLoggedTxCommand: String? = null
     private val readBuffer = StringBuilder()
 
     // instancia unica compartida para que toda la app use un solo puerto usb
     companion object {
         @Volatile
-        private var instance: SerialDispatcher? = null 
+        private var instance: SerialDispatcher? = null
+
+        // Evita abrir el modal SystemUI de USB encima del diálogo nativo de Micrófono/Cámara al iniciar
+        @Volatile
+        var deferUsbPermissionPrompt: Boolean = false
+
+        internal fun shouldDeferUsbPermissionPrompt(
+            hasUsbPermission: Boolean,
+            deferPrompt: Boolean
+        ): Boolean = !hasUsbPermission && deferPrompt
 
         fun getInstance(context : Context, scope: CoroutineScope): SerialDispatcher {
             return instance ?: synchronized(this) {
@@ -85,7 +106,7 @@ class SerialDispatcher(
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 ACTION_USB_PERMISSION -> {
-                    synchronized(this) {
+                    synchronized(this@SerialDispatcher) {
                         isRequestingPermission = false
                         if (intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)) {
                             AppLogger.info("SerialDispatcher", "Permiso USB concedido por el usuario.")
@@ -97,6 +118,9 @@ class SerialDispatcher(
                 }
                 //Se ejecuta 1 sola vez en el momento en que enchufas el cable OTG
                 UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
+                    synchronized(this@SerialDispatcher) {
+                        isRequestingPermission = false
+                    }
                     AppLogger.info("SerialDispatcher", "Conexion por USB.")
                     initUsbConnection()
                 }
@@ -128,7 +152,8 @@ class SerialDispatcher(
             addAction(Intent.ACTION_BATTERY_CHANGED)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            context.registerReceiver(systemReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            // RECEIVER_EXPORTED es necesario para recibir ACTION_USB_PERMISSION emitido por SystemUI en Android 13/14
+            context.registerReceiver(systemReceiver, filter, Context.RECEIVER_EXPORTED)
         } else {
             context.registerReceiver(systemReceiver, filter)
         }
@@ -200,8 +225,27 @@ class SerialDispatcher(
     }
 
 
+    fun retryUsbConnectionIfNeeded() {
+        if (serialPort != null) return
+        val now = System.currentTimeMillis()
+        if (now - lastRetryAttemptMs < RETRY_COOLDOWN_MS) return
+        lastRetryAttemptMs = now
+        initUsbConnection()
+    }
+
+    fun resumeUsbConnectionAfterPermissions() {
+        deferUsbPermissionPrompt = false
+        if (serialPort != null || isRequestingPermission) return
+        lastRetryAttemptMs = 0L
+        initUsbConnection()
+    }
+
     //CONEXIÓN CON ARDUINO 
     private fun initUsbConnection() {
+        val now = System.currentTimeMillis()
+        if (isRequestingPermission && (now - lastPermissionRequestMs > PERMISSION_TIMEOUT_MS)) {
+            isRequestingPermission = false
+        }
         // Si ya está conectado o esperando a que acepte el permiso en pantalla, no hace nada
         if (serialPort != null || isRequestingPermission) return
         val manager = usbManager ?: return
@@ -216,10 +260,15 @@ class SerialDispatcher(
         val driver = availableDrivers[0]
         val targetDevice: UsbDevice = driver.device
 
-        if (manager.hasPermission(targetDevice)) {
+        val hasUsbPermission = manager.hasPermission(targetDevice)
+        if (hasUsbPermission) {
             openAndConfigurePort(driver.ports[0], targetDevice)
+        } else if (shouldDeferUsbPermissionPrompt(hasUsbPermission, deferUsbPermissionPrompt)) {
+            AppLogger.info("SerialDispatcher", "Permiso USB diferido mientras se resuelven permisos de micrófono y cámara")
+            return
         } else {
             isRequestingPermission = true
+            lastPermissionRequestMs = now
             AppLogger.info("SerialDispatcher", "Solicitando permiso USB en pantalla: ${targetDevice.deviceName}")
             val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
@@ -253,20 +302,29 @@ class SerialDispatcher(
             } catch (ignored: Exception) {}
 
             serialPort = port
+            portOpenedAtMs = System.currentTimeMillis()
             _hardwareStatus.value = _hardwareStatus.value.copy(isUsbActuatorConnected = true)
             AppLogger.success("SerialDispatcher", "Conexión USB establecida a 115200 bps")
 
-            // [CU-23 y CU-17]: Sincroniza calibración y batería una sola vez al abrir el puerto
-            val st = _hardwareStatus.value
-            pendingSystemFrame = "D${st.calibratedSafetyDistCm}\nT${st.calibratedTractionPwm}\nB${st.batteryPercent}\n"
+            // [CU-23 y CU-17]: Sincroniza distancia de seguridad y batería sin sobrescribir PWM (mantiene PWM=150 del Arduino)
+            queueCalibrationSyncFrame()
         } catch (e: Exception) {
             AppLogger.error("SerialDispatcher", "Error configurando puerto USB-Serial: ${e.message}")
             closePort()
         }
     }
 
+    private fun queueCalibrationSyncFrame() {
+        val st = _hardwareStatus.value
+        pendingSystemFrame = "D${st.calibratedSafetyDistCm}\nB${st.batteryPercent}\n"
+    }
+
     fun postCommand(frame: String) {
+        if (serialPort == null && !frame.startsWith("6")) {
+            retryUsbConnectionIfNeeded()
+        }
         if (_hardwareStatus.value.isLowBatteryCutoff && !frame.startsWith("6")) {
+            AppLogger.warn("SerialDispatcher", "Comando '${frame.trim()}' bloqueado por batería <= 10% (enviando '6')")
             latestCommand = "6\n"
             return
         }
@@ -299,12 +357,20 @@ class SerialDispatcher(
                 val port = serialPort
                 if (port != null) {
                     try {
-                        pendingSystemFrame?.let { sysCmd ->
-                            port.write(sysCmd.toByteArray(Charsets.US_ASCII), 100)
-                            pendingSystemFrame = null
+                        val readyForCalibration = (System.currentTimeMillis() - portOpenedAtMs) >= ARDUINO_BOOTLOADER_WAIT_MS
+                        if (readyForCalibration) {
+                            pendingSystemFrame?.let { sysCmd ->
+                                port.write(sysCmd.toByteArray(Charsets.US_ASCII), 100)
+                                pendingSystemFrame = null
+                            }
                         }
 
                         port.write(commandToSend.toByteArray(Charsets.US_ASCII), 100)
+                        val cleanCmd = commandToSend.trim()
+                        if (cleanCmd != lastLoggedTxCommand) {
+                            lastLoggedTxCommand = cleanCmd
+                            AppLogger.info("SerialDispatcher", "TX USB-OTG (115200 bps): '$cleanCmd'")
+                        }
 
                         val numRead = port.read(readBytes, 15)
                         if (numRead > 0) {
@@ -341,8 +407,16 @@ class SerialDispatcher(
                     latestCommand = "6\n"
                     AppLogger.warn("SerialDispatcher", "Freno de emergencia por obstáculo reportado por Arduino: $line -> Comando forzado a STOP (6)")
                 }
+                line.startsWith("SYS:SARA_READY") || line.startsWith("ACK:BOOT_READY") -> {
+                    portOpenedAtMs = 0L
+                    queueCalibrationSyncFrame()
+                    AppLogger.success("SerialDispatcher", "Arduino listo ($line) -> Sincronizando calibración")
+                }
                 line.startsWith("ACK:") -> {
                     AppLogger.info("SerialDispatcher", "Confirmación Hardware Arduino $line")
+                }
+                line.isNotBlank() -> {
+                    AppLogger.info("SerialDispatcher", "RX Arduino: $line")
                 }
             }
             newlineIdx = readBuffer.indexOf("\n")
@@ -351,6 +425,7 @@ class SerialDispatcher(
 
     private fun closePort() {
         isRequestingPermission = false
+        lastLoggedTxCommand = null
         try {
             serialPort?.close()
         } catch (ignored: Exception) {

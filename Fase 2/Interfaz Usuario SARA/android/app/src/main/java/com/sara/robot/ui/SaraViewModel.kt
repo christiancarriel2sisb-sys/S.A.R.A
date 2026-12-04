@@ -1,6 +1,9 @@
 package com.sara.robot.ui
 
+import android.Manifest
 import android.app.Application
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.sara.robot.core.AppLogger
@@ -210,6 +213,17 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
                     )
                     ejecutarCreacionRecordatorioDesdeTool(descripcion, fechaStr, horaStr)
                 }
+
+                "mover_robot" -> {
+                    val accion = args?.optString("accion", "avanzar") ?: "avanzar"
+                    AppLogger.success(
+                        "SaraViewModel",
+                        "Tool 'mover_robot' invocada: accion=$accion"
+                    )
+                    viewModelScope.launch {
+                        ejecutarAccionMovimiento(accion, hablarConfirmacion = false)
+                    }
+                }
             }
         }
 
@@ -265,6 +279,17 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startListening() {
+        if (ContextCompat.checkSelfPermission(getApplication(), Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            AppLogger.warn("Permissions", "No se puede activar micrófono: falta permiso RECORD_AUDIO")
+            _uiState.update {
+                it.copy(
+                    isListening = false,
+                    faceState = "IDLE",
+                    errorMessage = "Falta permiso de micrófono (RECORD_AUDIO). Concédelo para hablar con Sara."
+                )
+            }
+            return
+        }
         if (_uiState.value.isSpeaking || _uiState.value.isThinking) {
             interruptSara()
             return
@@ -369,8 +394,12 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setApiKey(apiKey: String) {
         securePreferences.setApiKey(apiKey)
-        geminiRepository.updateApiKey(apiKey)
-        _uiState.update { it.copy(hasApiKey = apiKey.isNotBlank()) }
+        val savedKey = securePreferences.getApiKey()
+        geminiRepository.updateApiKey(savedKey)
+        _uiState.update { it.copy(hasApiKey = savedKey.isNotBlank()) }
+        if (savedKey.isNotBlank()) {
+            checkConnection()
+        }
     }
 
     fun checkConnection() {
@@ -643,22 +672,28 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
                     "Streaming cancelado cooperativamente por interrupción del usuario"
                 )
             } catch (e: Exception) {
-                AppLogger.error("Gemini", "Error durante streaming: ${e.message}")
-                val apology = SaraPrompt.MENSAJE_DISCULPA
-                updateLastModelMessage(apology)
-                _uiState.update {
-                    it.copy(
-                        isThinking = false,
-                        isSpeaking = true,
-                        faceState = "ERROR",
-                        errorMessage = e.localizedMessage
-                    )
-                }
-                textToSpeechManager?.speak(apology)
+                manejarErrorStreamingGemini(e, "Gemini")
             } finally {
                 streamJob = null
             }
         }
+    }
+
+    private fun manejarErrorStreamingGemini(e: Exception, logTag: String) {
+        val detail = e.message ?: e.localizedMessage
+        AppLogger.error(logTag, "Error durante streaming: $detail")
+        val spokenError = SaraPrompt.mensajeErrorGemini(detail)
+        updateLastModelMessage(spokenError)
+        _uiState.update {
+            it.copy(
+                isThinking = false,
+                isSpeaking = true,
+                faceState = "ERROR",
+                errorMessage = e.localizedMessage ?: detail
+            )
+        }
+        reproductorManager.atenuarParaVoz(true)
+        textToSpeechManager?.speak(spokenError)
     }
 
     /**
@@ -686,8 +721,22 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
 
     fun enviarComando(comando: String) {
         val frame = if (comando.endsWith("\n")) comando else "$comando\n"
-        serialDispatcher?.postCommand(frame)
-        AppLogger.info("SaraViewModel", "Comando serial manual enviado: $frame")
+        val dispatcher = serialDispatcher
+        if (dispatcher == null) {
+            AppLogger.warn("SaraViewModel", "SerialDispatcher no inicializado; no se pudo enviar '${frame.trim()}'")
+            return
+        }
+        val usbConectado = dispatcher.hardwareStatus.value.isUsbActuatorConnected
+        if (!usbConectado && !frame.startsWith("6")) {
+            dispatcher.retryUsbConnectionIfNeeded()
+            AppLogger.warn("SaraViewModel", "Comando '${frame.trim()}' encolado, pero el Arduino USB-OTG aún no figura conectado")
+        }
+        dispatcher.postCommand(frame)
+        AppLogger.info("SaraViewModel", "Comando serial enviado: '${frame.trim()}' (USB=$usbConectado)")
+    }
+
+    fun resumeUsbConnectionAfterPermissions() {
+        serialDispatcher?.resumeUsbConnectionAfterPermissions()
     }
 
     fun hablarRecordatorio(mensaje: String) {
@@ -1156,12 +1205,28 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
             }
             //reconocimiento directo de llamados por voz y movimiento con freno automático temporizado >>>
             private fun esLlamadoParaAvanzar(text: String): Boolean {
+                if (isChatCommand(text) || isReminderCommand(text) || isMusicCommand(text)) {
+                    return false
+                }
                 val t = text.lowercase().trim()
                     .replace("á", "a").replace("é", "e").replace("í", "i")
                     .replace("ó", "o").replace("ú", "u")
                     .replace(Regex("[^a-z0-9\\s]"), "")
                     .replace(Regex("\\s+"), " ")
-                return t == "sara" ||
+
+                val esSeguir = t.contains("sigueme") ||
+                        t.contains("sigue me") ||
+                        t.contains("seguirme") ||
+                        t.contains("me sigas") ||
+                        t.contains("siguiendo") ||
+                        t.contains("sigue adelante") ||
+                        t.contains("sigue hacia") ||
+                        t.contains("sigue por") ||
+                        t.contains("acompaname") ||
+                        t.contains("ven conmigo") ||
+                        Regex("\\bseguir\\b").containsMatchIn(t)
+
+                val esLlamadoVen = t == "sara" ||
                         t == "hola sara" ||
                         t == "oye sara" ||
                         t.contains("sara ven") ||
@@ -1169,35 +1234,42 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
                         t.contains("ven aqui") ||
                         t.contains("ven aca") ||
                         t.contains("ven para aca") ||
-                        t.contains("acercate") ||
+                        t.contains("ven hacia") ||
+                        t.contains("ven por favor") ||
+                        Regex("\\bven\\b").containsMatchIn(t)
+
+                val esMovimiento = t.contains("acercate") ||
                         t.contains("avanza") ||
+                        t.contains("camina") ||
+                        t.contains("muevete") ||
+                        t.contains("retrocede") ||
+                        t.contains("hacia atras") ||
+                        t.contains("para atras") ||
+                        t.contains("reversa") ||
+                        (t.contains("gira") && (t.contains("izquierda") || t.contains("derecha"))) ||
                         t.contains("detente") ||
-                        t.contains("frena")
+                        t.contains("frena") ||
+                        t == "para" ||
+                        t == "alto"
+
+                return esSeguir || esLlamadoVen || esMovimiento
             }
 
             /**
-             * Ejecuta comandos de movimiento físico y búsqueda facial orquestados por la Red Neuronal Jev (0 Tokens).
+             * Ejecuta una acción motriz discreta hacia Arduino (`1`,`2`,`3`,`5`,`6`)
+             * con parada automática temporizada para evitar desplazamientos infinitos.
              */
-            fun ejecutarComandoMovimientoOBusqueda(userText: String) {
-                val lower = userText.lowercase().trim()
-                AppLogger.info(
-                    "JevOrchestrator",
-                    "Ejecutando acción de Movimiento/Búsqueda Facial (0 tokens): \"$userText\""
-                )
-
+            fun ejecutarAccionMovimiento(accion: String, hablarConfirmacion: Boolean = true) {
                 movementJob?.cancel()
 
-                when {
-                    lower.contains("deten") || lower.contains("detén") || lower.contains("frena") ||
-                            (lower.contains("para") && !lower.contains("para aca") && !lower.contains(
-                                "para acá"
-                            )) -> {
+                when (accion.lowercase().trim()) {
+                    "detener" -> {
                         enviarComando("6")
-                        hablarTextoDirecto("Motores detenidos.")
+                        if (hablarConfirmacion) hablarTextoDirecto("Motores detenidos.")
                     }
 
-                    lower.contains("izquierda") -> {
-                        hablarTextoDirecto("Girando hacia la izquierda.")
+                    "izquierda" -> {
+                        if (hablarConfirmacion) hablarTextoDirecto("Girando hacia la izquierda.")
                         movementJob = viewModelScope.launch {
                             enviarComando("2")
                             delay(500)
@@ -1205,8 +1277,8 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
 
-                    lower.contains("derecha") -> {
-                        hablarTextoDirecto("Girando hacia la derecha.")
+                    "derecha" -> {
+                        if (hablarConfirmacion) hablarTextoDirecto("Girando hacia la derecha.")
                         movementJob = viewModelScope.launch {
                             enviarComando("3")
                             delay(500)
@@ -1214,10 +1286,17 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
 
-                    lower.contains("busca") || lower.contains("encuentra") || lower.contains("donde esta") || lower.contains(
-                        "dónde está"
-                    ) -> {
-                        hablarTextoDirecto("Buscando a la persona.")
+                    "retroceder" -> {
+                        if (hablarConfirmacion) hablarTextoDirecto("Retrocediendo.")
+                        movementJob = viewModelScope.launch {
+                            enviarComando("5")
+                            delay(1500)
+                            enviarComando("6")
+                        }
+                    }
+
+                    "buscar" -> {
+                        if (hablarConfirmacion) hablarTextoDirecto("Buscando a la persona.")
                         movementJob = viewModelScope.launch {
                             enviarComando("2")
                             delay(600)
@@ -1225,9 +1304,17 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
 
+                    "seguir" -> {
+                        if (hablarConfirmacion) hablarTextoDirecto("Enseguida, voy en camino.")
+                        movementJob = viewModelScope.launch {
+                            enviarComando("1")
+                            delay(4500)
+                            enviarComando("6")
+                        }
+                    }
+
                     else -> {
-                        // Avanzar / acercarse ("ven para acá", "acércate", "camina")
-                        hablarTextoDirecto("Enseguida, me estoy acercando hacia ti.")
+                        if (hablarConfirmacion) hablarTextoDirecto("Enseguida, me estoy acercando hacia ti.")
                         movementJob = viewModelScope.launch {
                             enviarComando("1")
                             delay(3500)
@@ -1235,6 +1322,32 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                 }
+            }
+
+            /**
+             * Ejecuta comandos de movimiento físico y búsqueda facial orquestados por la Red Neuronal Jev (0 Tokens).
+             */
+            fun ejecutarComandoMovimientoOBusqueda(userText: String) {
+                val lower = userText.lowercase().trim()
+                    .replace("á", "a").replace("é", "e").replace("í", "i")
+                    .replace("ó", "o").replace("ú", "u")
+                AppLogger.info(
+                    "JevOrchestrator",
+                    "Ejecutando acción de Movimiento/Búsqueda Facial (0 tokens): \"$userText\""
+                )
+
+                val accion = when {
+                    lower.contains("deten") || lower.contains("frena") || lower == "alto" ||
+                            (lower.contains("para") && !lower.contains("para aca") && !lower.contains("para adelante") && !lower.contains("para atras")) -> "detener"
+                    lower.contains("izquierda") -> "izquierda"
+                    lower.contains("derecha") -> "derecha"
+                    lower.contains("retroced") || lower.contains("atras") || lower.contains("reversa") -> "retroceder"
+                    lower.contains("busca") || lower.contains("encuentra") || lower.contains("donde esta") -> "buscar"
+                    lower.contains("sigu") || lower.contains("segu") || lower.contains("acompan") || lower.contains("ven conmigo") -> "seguir"
+                    else -> "avanzar"
+                }
+
+                ejecutarAccionMovimiento(accion, hablarConfirmacion = true)
             }
 
             fun isClearRemindersCommand(text: String): Boolean {
@@ -1556,10 +1669,7 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             AppLogger.info("BargeIn", "Streaming cancelado")
                         } catch (e: Exception) {
-                            AppLogger.error(
-                                "Recordatorio",
-                                "Error durante streaming de recordatorio: ${e.message}"
-                            )
+                            manejarErrorStreamingGemini(e, "Recordatorio")
                         } finally {
                             streamJob = null
                         }
@@ -1649,9 +1759,11 @@ class SaraViewModel(application: Application) : AndroidViewModel(application) {
 
             override fun onCleared() {
                 super.onCleared()
+                movementJob?.cancel()
                 streamJob?.cancel()
                 voiceInputManager?.stopListening()
                 textToSpeechManager?.shutdown()
+                serialDispatcher?.postCommand("6\n")
                 serialDispatcher?.shutdown()
                 reproductorManager.liberar()
             }

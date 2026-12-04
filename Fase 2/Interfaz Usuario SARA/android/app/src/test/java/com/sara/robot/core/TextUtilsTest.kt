@@ -1,6 +1,8 @@
 package com.sara.robot.core
 
+import com.sara.robot.data.GeminiRepository
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -27,7 +29,29 @@ class TextUtilsTest {
     fun saraPrompt_containsRequiredRules() {
         assertTrue(SaraPrompt.SYSTEM_PROMPT.contains("Sara"))
         assertTrue(SaraPrompt.SYSTEM_PROMPT.contains("médico especialista"))
+        assertTrue(SaraPrompt.SYSTEM_PROMPT.contains("mover_robot"))
         assertTrue(SaraPrompt.SALUDO_INICIAL.isNotBlank())
+    }
+
+    @Test
+    fun mensajeErrorGemini_distinguishesAuthAndNetworkFromVoiceMisunderstanding() {
+        val authMsg = SaraPrompt.mensajeErrorGemini("Error HTTP 401 en stream GenAI: ACCESS_TOKEN_TYPE_UNSUPPORTED")
+        val netMsg = SaraPrompt.mensajeErrorGemini("Unable to resolve host generativelanguage.googleapis.com")
+        val quotaMsg = SaraPrompt.mensajeErrorGemini("Error HTTP 429 RESOURCE_EXHAUSTED")
+        val genericMsg = SaraPrompt.mensajeErrorGemini("Unexpected JSON EOF")
+
+        assertTrue(authMsg.contains("clave API"))
+        assertTrue(netMsg.contains("internet"))
+        assertTrue(quotaMsg.contains("límite"))
+        assertEquals(SaraPrompt.MENSAJE_DISCULPA, genericMsg)
+    }
+
+    @Test
+    fun geminiRepository_usesActiveModelAndRetriesOn404() {
+        assertEquals("gemini-3.5-flash-lite", GeminiRepository.DEFAULT_MODEL)
+        assertTrue(GeminiRepository.shouldFallbackModel(404))
+        assertFalse(GeminiRepository.shouldFallbackModel(200))
+        assertFalse(GeminiRepository.shouldFallbackModel(401))
     }
 }
 
